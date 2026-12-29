@@ -1,0 +1,29 @@
+/* Paleta y tipografía de CtrlHack (Brand & Design System v1.2, styles/tokens.css
+   de la web principal). Si la marca cambia allá, se actualiza aquí. */
+:root {
+  --cobre: #b87333;
+  --luz: #ff9d45;
+  --marfil: #ffdab9;
+  --bronce: #78421f;
+  --obsidiana: #0b0908;
+  --fondo-2: #120e0b;
+  --fondo-3: #1a1511;
+  --linea: #3a2f27;
+  --linea-suave: #1f1914;
+  --texto: #f5f0eb;
+  --texto-2: #e2d8cf;
+  --texto-3: #c7bbb0;
+  --error: #ffb4a0;
+
+  --gradiente: linear-gradient(90deg, var(--cobre), var(--luz) 55%, var(--marfil));
+  --sans: "Poppins", Arial, sans-serif;
+  --mono: "JetBrains Mono", "Courier New", monospace;
+
+  --corte: 8px;
+  --bisel: polygon(var(--corte) 0, 100% 0, 100% calc(100% - var(--corte)), calc(100% - var(--corte)) 100%, 0 100%, 0 var(--corte));
+  --ease: cubic-bezier(0.16, 1, 0.3, 1);
+  --cabecera: 72px;
+
+  /* Propio de CtrlHack 3D: el costado de una pieza impresa, capa sobre capa. */
+  --capas: repeating-linear-gradient(0deg, rgb(255 157 69 / 0.09) 0 1px, transparent 1px 7px);
+}
