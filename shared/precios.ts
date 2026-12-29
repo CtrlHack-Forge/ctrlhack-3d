@@ -1,5 +1,5 @@
 // Los tres tipos de precio: fijo, estimado automático y cotización personalizada.
-import { PRODUCTOS, buscarProducto, type Producto, type ServicioId } from "./catalogo.js";
+import { PRODUCTOS, buscarProducto, precioDe, type Producto, type ServicioId } from "./catalogo.js";
 
 export interface Medidas {
   x: number;
@@ -10,6 +10,7 @@ export interface Medidas {
 export interface DatosPrecio {
   servicio: ServicioId;
   productoId: string | null;
+  varianteId?: string | null;
   cantidad: number;
   medidas: Medidas | null;
   material: string;
@@ -43,7 +44,8 @@ export function calcularPrecio(
   productos: Producto[] = PRODUCTOS,
 ): Precio {
   if (datos.servicio === "producto") {
-    const precio = buscarProducto(datos.productoId, productos)?.precio;
+    const producto = buscarProducto(datos.productoId, productos);
+    const precio = producto && precioDe(producto, datos.varianteId);
     if (precio != null) return { tipo: "fijo", unitario: precio, total: precio * datos.cantidad };
     return { tipo: "personalizada", faltan: [] };
   }

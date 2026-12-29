@@ -12,6 +12,8 @@ export interface Fila {
   estado: Estado;
   servicio: string;
   producto_id: string | null;
+  variante_id: string | null;
+  color: string;
   descripcion: string;
   cantidad: number;
   medidas: Medidas | null;
@@ -78,6 +80,8 @@ async function crear(req: Request, almacen: Almacen) {
     estado: "recibida",
     servicio: s.servicio,
     producto_id: s.productoId,
+    variante_id: s.varianteId,
+    color: s.color,
     descripcion: s.descripcion,
     cantidad: s.cantidad,
     medidas: s.medidas,

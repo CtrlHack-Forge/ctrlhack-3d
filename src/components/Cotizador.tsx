@@ -1,39 +1,35 @@
-import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
-import { PRODUCTOS, SERVICIOS, buscarProducto, nombreServicio, type ServicioId } from "../../shared/catalogo";
+import { Fragment, useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
+import { PRODUCTOS, SERVICIOS, buscarProducto, formatoPrecio, nombreServicio, precioDe, type Producto } from "../../shared/catalogo";
 import { ARCHIVOS, errorDeArchivo, validar, type Campo, type Errores } from "../../shared/cotizacion";
 import { calcularPrecio } from "../../shared/precios";
 import { CORREO } from "../config";
 import { ErrorApi, crearCotizacion, guardar, subirArchivo } from "../lib/api";
+import { CAMPOS, TITULOS, VACIO, armarSolicitud, erroresDe, pasoConError, pasosDe, type Datos, type PasoId, type Seleccion } from "../lib/pasos";
+import { Icono } from "./Icono";
 import { ResumenPrecio } from "./Precio";
 import { BotonWhatsApp } from "./WhatsApp";
 
-export interface Seleccion {
-  servicio: ServicioId;
-  productoId: string;
-}
+/** Selección inicial de un producto: su primera variante y color, si los tiene. */
+export const opcionesDe = (p?: Producto) => ({
+  productoId: p?.id ?? "",
+  varianteId: p?.variantes[0]?.id ?? "",
+  color: p?.colores[0]?.nombre ?? "",
+});
 
-const VACIO = {
-  descripcion: "",
-  cantidad: "1",
-  x: "",
-  y: "",
-  z: "",
-  material: "",
-  plazo: "",
-  enlace: "",
-  nombre: "",
-  telefono: "",
-  correo: "",
-  sitio: "",
+const DETALLE: Record<Seleccion["servicio"], string> = {
+  personalizada: "Tengo una idea, un boceto o una foto",
+  funcional: "Debe encajar, mover o sostener algo",
+  impresion: "Ya tengo el archivo listo",
+  modelado: "Necesito el archivo 3D",
+  producto: "Quiero uno de sus diseños",
 };
-type Datos = typeof VACIO;
 
-const AYUDA: Record<ServicioId, string> = {
+const AYUDA: Record<Seleccion["servicio"], string> = {
   personalizada: "Qué es, para qué la quieres y cómo te la imaginas.",
   funcional: "Qué debe sostener, mover o encajar, y con qué otras piezas trabaja.",
-  impresion: "Para qué usarás la pieza y si algo debe quedar exacto.",
+  impresion: "Para qué la usarás o si algo debe quedar exacto.",
   modelado: "Qué hay que modelar y si después quieres imprimirlo.",
-  producto: "Color, cambios o dudas sobre el producto (opcional).",
+  producto: "Cambios o dudas sobre el producto.",
 };
 
 type Estado =
@@ -42,9 +38,16 @@ type Estado =
   | { fase: "fallo"; tipo: "no_configurado" | "red" | "servidor" }
   | { fase: "listo"; codigo: string; token: string; sinSubir: string[] };
 
-const aMedidas = (d: Datos) => (d.x || d.y || d.z ? { x: Number(d.x), y: Number(d.y), z: Number(d.z) } : null);
+interface Props {
+  seleccion: Seleccion;
+  alElegir: (s: Seleccion) => void;
+  /** Aumenta cuando se llega desde un servicio o producto ya elegido. */
+  llegada: number;
+}
 
-export function Cotizador({ seleccion, alElegir }: { seleccion: Seleccion; alElegir: (s: Seleccion) => void }) {
+export function Cotizador({ seleccion, alElegir, llegada }: Props) {
+  const [paso, setPaso] = useState<PasoId>("servicio");
+  const [visitados, setVisitados] = useState<PasoId[]>(["servicio"]);
   const [datos, setDatos] = useState<Datos>(VACIO);
   const [archivos, setArchivos] = useState<File[]>([]);
   const [errores, setErrores] = useState<Errores>({});
@@ -53,7 +56,12 @@ export function Cotizador({ seleccion, alElegir }: { seleccion: Seleccion; alEle
   const [intentos, setIntentos] = useState(0);
   const form = useRef<HTMLFormElement>(null);
   const aviso = useRef<HTMLDivElement>(null);
+  const titulo = useRef<HTMLLegendElement>(null);
+  const moverFoco = useRef(false);
   const { servicio, productoId } = seleccion;
+  const producto = servicio === "producto" ? buscarProducto(productoId) : null;
+  const pasos = pasosDe(servicio);
+  const indice = pasos.indexOf(paso);
   const enviando = estado.fase === "enviando";
 
   useEffect(() => {
@@ -65,6 +73,28 @@ export function Cotizador({ seleccion, alElegir }: { seleccion: Seleccion; alEle
     if (intentos) form.current?.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus();
   }, [intentos]);
 
+  const irA = (p: PasoId) => {
+    moverFoco.current = p !== paso;
+    setPaso(p);
+    setVisitados((v) => (v.includes(p) ? v : [...v, p]));
+  };
+  // Al cambiar de paso, el foco y la vista van a su título.
+  useEffect(() => {
+    if (!moverFoco.current) return;
+    moverFoco.current = false;
+    titulo.current?.focus({ preventScroll: true });
+    const arriba = form.current?.getBoundingClientRect().top ?? 0;
+    if (arriba < 70) form.current?.scrollIntoView();
+  }, [paso]);
+
+  useEffect(() => {
+    if (!llegada) return;
+    setErrores({});
+    setEstado((e) => (e.fase === "enviando" ? e : { fase: "editando" }));
+    setPaso("pieza");
+    setVisitados((v) => [...new Set<PasoId>([...v, "servicio", "pieza"])]);
+  }, [llegada]);
+
   const cambiar = (campo: keyof Datos, ...limpia: Campo[]) => (e: { target: { value: string } }) => {
     setDatos((d) => ({ ...d, [campo]: e.target.value }));
     setErrores((prev) => {
@@ -74,34 +104,26 @@ export function Cotizador({ seleccion, alElegir }: { seleccion: Seleccion; alEle
     });
   };
 
-  const solicitud = () => ({
-    servicio,
-    productoId: servicio === "producto" ? productoId : null,
-    descripcion: datos.descripcion,
-    cantidad: Number(datos.cantidad),
-    medidas: aMedidas(datos),
-    material: datos.material,
-    plazo: datos.plazo,
-    enlace: datos.enlace,
-    nombre: datos.nombre,
-    telefono: datos.telefono,
-    correo: datos.correo,
-    sitio: datos.sitio,
-    archivos: archivos.map((a) => ({ nombre: a.name, bytes: a.size })),
-  });
+  const solicitud = () => armarSolicitud(seleccion, datos, archivos);
 
-  const medidas = aMedidas(datos);
+  const { cantidad, medidas, material, descripcion, plazo, enlace } = solicitud();
   const precio = calcularPrecio({
     servicio,
     productoId,
-    cantidad: Math.max(1, Math.trunc(Number(datos.cantidad)) || 1),
+    varianteId: seleccion.varianteId,
+    cantidad: Math.max(1, Math.trunc(cantidad) || 1),
     medidas: medidas && medidas.x > 0 && medidas.y > 0 && medidas.z > 0 ? medidas : null,
-    material: datos.material,
+    material,
   });
 
   const mostrarErrores = (e: Errores) => {
     setErrores(e);
     setEstado({ fase: "editando" });
+    const donde = pasoConError(servicio, e);
+    if (donde) {
+      setPaso(donde);
+      setVisitados((v) => (v.includes(donde) ? v : [...v, donde]));
+    }
     setIntentos((n) => n + 1);
   };
 
@@ -122,6 +144,12 @@ export function Cotizador({ seleccion, alElegir }: { seleccion: Seleccion; alEle
     if (enviando) return;
     const cuerpo = solicitud();
     const r = validar(cuerpo);
+    if (paso !== "resumen") {
+      const aqui = r.ok ? {} : erroresDe(paso, r.errores);
+      if (Object.keys(aqui).length) return mostrarErrores(aqui);
+      setErrores({});
+      return irA(pasos[indice + 1]);
+    }
     if (!r.ok) return mostrarErrores(r.errores);
     setErrores({});
     setEstado({ fase: "enviando", texto: "Enviando…" });
@@ -141,26 +169,55 @@ export function Cotizador({ seleccion, alElegir }: { seleccion: Seleccion; alEle
     }
   }
 
-  const resumen = () =>
-    [
-      `Servicio: ${nombreServicio(servicio)}`,
-      servicio === "producto" && `Producto: ${buscarProducto(productoId)?.nombre ?? ""}`,
-      datos.descripcion && `Descripción: ${datos.descripcion}`,
-      `Cantidad: ${datos.cantidad}`,
-      (datos.x || datos.y || datos.z) && `Medidas (mm): ${datos.x} × ${datos.y} × ${datos.z}`,
-      datos.material && `Material o color: ${datos.material}`,
-      datos.plazo && `Para cuándo: ${datos.plazo}`,
-      datos.enlace && `Referencia: ${datos.enlace}`,
-      `Nombre: ${datos.nombre}`,
-    ]
-      .filter(Boolean)
-      .join("\n");
+  const variante = producto?.variantes.find((v) => v.id === seleccion.varianteId)?.nombre;
+  const pide = (c: (typeof CAMPOS)[typeof servicio][number]) => CAMPOS[servicio].includes(c);
+  const conMedidas = datos.x || datos.y || datos.z;
+  /** Lo que se va a enviar, agrupado por el paso donde se edita. */
+  const filas: { paso: PasoId; datos: [string, string | false | undefined][] }[] = [
+    {
+      paso: "servicio",
+      datos: [["Servicio", nombreServicio(servicio)]],
+    },
+    {
+      paso: "pieza",
+      datos: [
+        ["Producto", producto?.nombre],
+        ["Variante", variante],
+        ["Color", producto ? seleccion.color : ""],
+        ["Descripción", descripcion],
+        ["Cantidad", pide("cantidad") && datos.cantidad],
+        ["Medidas (mm)", !!medidas && !!conMedidas && `${datos.x} × ${datos.y} × ${datos.z}`],
+        ["Material o color", material],
+        ["Para cuándo", plazo],
+      ],
+    },
+    {
+      paso: "referencias",
+      datos: [
+        ["Archivos", archivos.map((a) => a.name).join(", ")],
+        ["Enlace", enlace],
+      ],
+    },
+    {
+      paso: "contacto",
+      datos: [
+        ["Nombre", datos.nombre],
+        ["WhatsApp", datos.telefono],
+        ["Correo", datos.correo],
+      ],
+    },
+  ];
+  const visibles = filas.filter((f) => pasos.includes(f.paso));
+  const resumen = () => visibles.flatMap((f) => f.datos.filter(([, v]) => v).map(([k, v]) => `${k}: ${v}`)).join("\n");
 
   if (estado.fase === "listo") {
     const enlace = `/cotizacion#${estado.token}`;
     return (
       <section id="cotizar" className="cotizar">
         <div className="ancho recibo" ref={aviso} tabIndex={-1} role="status">
+          <span className="recibo-sello">
+            <Icono tipo="listo" />
+          </span>
           <h2>Solicitud recibida</h2>
           <p className="recibo-codigo">{estado.codigo}</p>
           <p>La revisaremos y verás el precio en tu página de seguimiento. Guarda el enlace: es privado y solo tú lo tienes.</p>
@@ -181,6 +238,8 @@ export function Cotizador({ seleccion, alElegir }: { seleccion: Seleccion; alEle
                 // conserva los datos de contacto para pedir otra pieza
                 setDatos((d) => ({ ...VACIO, nombre: d.nombre, telefono: d.telefono, correo: d.correo }));
                 setArchivos([]);
+                setVisitados(["servicio"]);
+                setPaso("servicio");
                 setEstado({ fase: "editando" });
               }}
             >
@@ -192,12 +251,226 @@ export function Cotizador({ seleccion, alElegir }: { seleccion: Seleccion; alEle
     );
   }
 
-  const campo = (nombre: Campo, etiqueta: string, control: (p: PropsControl) => ReactNode, extra: { ayuda?: string; clase?: string } = {}) => (
+  const campo = (nombre: Campo, etiqueta: string, control: (p: PropsControl) => ReactNode, extra: { ayuda?: string; clase?: string; opcional?: boolean } = {}) => (
     <Control nombre={nombre} etiqueta={etiqueta} error={errores[nombre]} {...extra}>
       {control}
     </Control>
   );
-  const errorContacto = errores.contacto;
+  const CONTROLES: Record<(typeof CAMPOS)[typeof servicio][number], () => ReactNode> = {
+    descripcion: () =>
+      campo(
+        "descripcion",
+        servicio === "producto" || servicio === "impresion" ? "Detalles" : "Cuéntanos tu idea",
+        (p) => <textarea {...p} rows={4} value={datos.descripcion} onChange={cambiar("descripcion")} />,
+        { ayuda: AYUDA[servicio], clase: "todo", opcional: servicio === "producto" || servicio === "impresion" },
+      ),
+    cantidad: () =>
+      campo("cantidad", "Cantidad", (p) => (
+        <input {...p} type="number" inputMode="numeric" min={1} step={1} value={datos.cantidad} onChange={cambiar("cantidad")} />
+      )),
+    medidas: () => (
+      <div className="campo" role="group" aria-labelledby="medidas-t">
+        <span id="medidas-t" className="campo-etiqueta">
+          Medidas en mm <i>opcional</i>
+        </span>
+        <div className="medidas">
+          {(["x", "y", "z"] as const).map((eje) => (
+            <input
+              key={eje}
+              type="number"
+              inputMode="decimal"
+              min={0}
+              step="any"
+              placeholder={{ x: "Largo", y: "Ancho", z: "Alto" }[eje]}
+              aria-label={{ x: "Largo en mm", y: "Ancho en mm", z: "Alto en mm" }[eje]}
+              aria-invalid={!!errores.medidas}
+              aria-describedby={errores.medidas ? "e-medidas" : undefined}
+              value={datos[eje]}
+              onChange={cambiar(eje, "medidas")}
+            />
+          ))}
+        </div>
+        {errores.medidas && (
+          <span id="e-medidas" className="campo-error">
+            {errores.medidas}
+          </span>
+        )}
+      </div>
+    ),
+    material: () =>
+      campo("material", "Material o color", (p) => <input {...p} value={datos.material} onChange={cambiar("material")} />, {
+        ayuda: "Si no sabes cuál, dinos si irá al sol, al calor o cargará peso.",
+        opcional: true,
+      }),
+    plazo: () =>
+      campo("plazo", "¿Para cuándo?", (p) => <input {...p} value={datos.plazo} onChange={cambiar("plazo")} />, {
+        ayuda: "Una fecha o «sin apuro».",
+        opcional: true,
+      }),
+  };
+
+  const PASOS: Record<PasoId, () => ReactNode> = {
+    servicio: () => (
+      <div className="servicios-lista">
+        {SERVICIOS.map((s) => (
+          <label key={s.id}>
+            <input
+              type="radio"
+              name="servicio"
+              value={s.id}
+              checked={servicio === s.id}
+              onChange={() => {
+                setErrores({});
+                alElegir({ ...seleccion, servicio: s.id });
+              }}
+            />
+            <span>
+              <strong>{s.nombre}</strong>
+              {DETALLE[s.id]}
+            </span>
+          </label>
+        ))}
+      </div>
+    ),
+    pieza: () => (
+      <div className="rejilla">
+        {servicio === "producto" && (
+          <>
+            {campo(
+              "productoId",
+              "Producto",
+              (p) => (
+                <select {...p} value={productoId} onChange={(e) => alElegir({ servicio, ...opcionesDe(buscarProducto(e.target.value) ?? undefined) })}>
+                  {PRODUCTOS.map((x) => (
+                    <option key={x.id} value={x.id}>
+                      {x.nombre}
+                      {x.ejemplo ? " (demostración)" : ""}
+                    </option>
+                  ))}
+                </select>
+              ),
+              { clase: "todo" },
+            )}
+            {!!producto?.variantes.length &&
+              campo("varianteId", "Variante", (p) => (
+                <select {...p} value={seleccion.varianteId} onChange={(e) => alElegir({ ...seleccion, varianteId: e.target.value })}>
+                  {producto.variantes.map((v) => {
+                    const monto = precioDe(producto, v.id);
+                    return (
+                      <option key={v.id} value={v.id}>
+                        {v.nombre}
+                        {monto != null && ` (${formatoPrecio(monto)})`}
+                      </option>
+                    );
+                  })}
+                </select>
+              ))}
+            {!!producto?.colores.length &&
+              campo("color", "Color", (p) => (
+                <select {...p} value={seleccion.color} onChange={(e) => alElegir({ ...seleccion, color: e.target.value })}>
+                  {producto.colores.map((c) => (
+                    <option key={c.nombre}>{c.nombre}</option>
+                  ))}
+                </select>
+              ))}
+          </>
+        )}
+        {CAMPOS[servicio].map((c) => (
+          <Fragment key={c}>{CONTROLES[c]()}</Fragment>
+        ))}
+      </div>
+    ),
+    referencias: () => (
+      <div className="rejilla">
+        <div className="campo todo">
+          <label className="adjuntar">
+            <input
+              type="file"
+              multiple
+              accept={ARCHIVOS.extensiones.map((x) => `.${x}`).join(",")}
+              aria-invalid={!!errores.archivos}
+              aria-describedby="a-archivos"
+              onChange={(e) => {
+                elegirArchivos(e.target.files);
+                e.target.value = "";
+              }}
+            />
+            <span>{servicio === "impresion" ? "Adjuntar mi modelo 3D" : "Adjuntar fotos, bocetos o modelos"}</span>
+          </label>
+          <span id="a-archivos" className={errores.archivos ? "campo-error" : "campo-ayuda"}>
+            {errores.archivos ?? `STL, 3MF, OBJ, STEP, imágenes o PDF. Hasta ${ARCHIVOS.maxCantidad} archivos de ${ARCHIVOS.maxMB} MB.`}
+          </span>
+          {archivos.length > 0 && (
+            <ul className="adjuntos">
+              {archivos.map((a) => (
+                <li key={a.name + a.size}>
+                  <span>{a.name}</span>
+                  <span>{(a.size / 1024 / 1024).toLocaleString("es-BO", { maximumFractionDigits: 1, minimumFractionDigits: 1 })} MB</span>
+                  <button type="button" aria-label={`Quitar ${a.name}`} onClick={() => setArchivos((l) => l.filter((x) => x !== a))}>
+                    Quitar
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+        {campo(
+          "enlace",
+          servicio === "impresion" ? "O un enlace para descargarlo" : "Enlace de referencia",
+          (p) => <input {...p} type="url" inputMode="url" placeholder="https://" value={datos.enlace} onChange={cambiar("enlace", "archivos")} />,
+          { clase: "todo", opcional: true },
+        )}
+      </div>
+    ),
+    contacto: () => (
+      <>
+        <div className="rejilla">
+          {campo("nombre", "Nombre", (p) => <input {...p} autoComplete="name" value={datos.nombre} onChange={cambiar("nombre")} />, { clase: "todo" })}
+          <Control nombre="telefono" etiqueta="WhatsApp" error={errores.telefono ?? errores.contacto}>
+            {(p) => <input {...p} type="tel" autoComplete="tel" value={datos.telefono} onChange={cambiar("telefono", "contacto")} />}
+          </Control>
+          <Control nombre="correo" etiqueta="Correo" error={errores.correo} ayuda="Con uno de los dos basta.">
+            {(p) => <input {...p} type="email" autoComplete="email" value={datos.correo} onChange={cambiar("correo", "contacto")} />}
+          </Control>
+        </div>
+        <div className="trampa" aria-hidden="true">
+          <label>
+            No completar
+            <input tabIndex={-1} autoComplete="off" value={datos.sitio} onChange={cambiar("sitio")} />
+          </label>
+        </div>
+      </>
+    ),
+    resumen: () => (
+      <div className="revision">
+        {visibles.map((f) => (
+          <div key={f.paso}>
+            <dl>
+              {f.datos.some(([, v]) => v) ? (
+                f.datos.map(
+                  ([k, v]) =>
+                    v && (
+                      <div key={k}>
+                        <dt>{k}</dt>
+                        <dd>{v}</dd>
+                      </div>
+                    ),
+                )
+              ) : (
+                <div>
+                  <dt>{TITULOS[f.paso]}</dt>
+                  <dd>Sin adjuntos</dd>
+                </div>
+              )}
+            </dl>
+            <button type="button" onClick={() => irA(f.paso)} aria-label={`Editar: ${TITULOS[f.paso]}`}>
+              Editar
+            </button>
+          </div>
+        ))}
+      </div>
+    ),
+  };
 
   return (
     <section id="cotizar" className="cotizar">
@@ -207,173 +480,25 @@ export function Cotizador({ seleccion, alElegir }: { seleccion: Seleccion; alEle
           <p>Cuéntanos lo que tengas. Lo que no sepas, déjalo vacío.</p>
         </div>
         <form ref={form} onSubmit={enviar} noValidate>
-          <div className="form-campos">
-            <fieldset disabled={enviando}>
-              <legend>¿Qué necesitas?</legend>
-              <div className="opciones">
-                {SERVICIOS.map((s) => (
-                  <label key={s.id}>
-                    <input
-                      type="radio"
-                      name="servicio"
-                      value={s.id}
-                      checked={servicio === s.id}
-                      onChange={() => {
-                        setErrores({});
-                        alElegir({ servicio: s.id, productoId: productoId || PRODUCTOS[0]?.id || "" });
-                      }}
-                    />
-                    <span>{s.nombre}</span>
-                  </label>
-                ))}
-              </div>
+          <ol className="pasos" aria-label="Pasos de la cotización">
+            {pasos.map((p, i) => (
+              <li key={p} className={i < indice ? "hecho" : i === indice ? "actual" : ""}>
+                <button type="button" disabled={enviando || !visitados.includes(p) || (i > indice && i > 0 && !visitados.includes(pasos[i - 1]))} aria-current={i === indice ? "step" : undefined} onClick={() => irA(p)}>
+                  <span>{i + 1}</span> {{ servicio: "Servicio", pieza: "Pieza", referencias: "Referencias", contacto: "Contacto", resumen: "Resumen" }[p]}
+                </button>
+              </li>
+            ))}
+          </ol>
+          <div className="form-paso">
+            <fieldset key={paso} disabled={enviando} className="entra">
+              <legend ref={titulo} tabIndex={-1}>
+                {TITULOS[paso]}
+                <span className="solo-lector">
+                  , paso {indice + 1} de {pasos.length}
+                </span>
+              </legend>
+              {PASOS[paso]()}
             </fieldset>
-
-            <fieldset disabled={enviando}>
-              <legend>La pieza</legend>
-              <div className="rejilla">
-                {servicio === "producto" &&
-                  campo(
-                    "productoId",
-                    "Producto",
-                    (p) => (
-                      <select {...p} value={productoId} onChange={(e) => alElegir({ servicio, productoId: e.target.value })}>
-                        {PRODUCTOS.map((x) => (
-                          <option key={x.id} value={x.id}>
-                            {x.nombre}
-                            {x.ejemplo ? " (ejemplo)" : ""}
-                          </option>
-                        ))}
-                      </select>
-                    ),
-                    { clase: "todo" },
-                  )}
-                {campo(
-                  "descripcion",
-                  servicio === "producto" ? "Detalles" : "Cuéntanos tu idea",
-                  (p) => <textarea {...p} rows={5} value={datos.descripcion} onChange={cambiar("descripcion")} />,
-                  { ayuda: AYUDA[servicio], clase: "todo" },
-                )}
-                {campo("cantidad", "Cantidad", (p) => (
-                  <input {...p} type="number" inputMode="numeric" min={1} step={1} value={datos.cantidad} onChange={cambiar("cantidad")} />
-                ))}
-                {servicio !== "producto" && (
-                  <>
-                    <div className="campo" role="group" aria-labelledby="medidas-t">
-                      <span id="medidas-t" className="campo-etiqueta">
-                        Medidas en mm <i>opcional</i>
-                      </span>
-                      <div className="medidas">
-                        {(["x", "y", "z"] as const).map((eje) => (
-                          <input
-                            key={eje}
-                            type="number"
-                            inputMode="decimal"
-                            min={0}
-                            step="any"
-                            placeholder={{ x: "Largo", y: "Ancho", z: "Alto" }[eje]}
-                            aria-label={{ x: "Largo en mm", y: "Ancho en mm", z: "Alto en mm" }[eje]}
-                            aria-invalid={!!errores.medidas}
-                            aria-describedby={errores.medidas ? "e-medidas" : undefined}
-                            value={datos[eje]}
-                            onChange={cambiar(eje, "medidas")}
-                          />
-                        ))}
-                      </div>
-                      {errores.medidas && (
-                        <span id="e-medidas" className="campo-error">
-                          {errores.medidas}
-                        </span>
-                      )}
-                    </div>
-                    {campo("material", "Material o color", (p) => <input {...p} value={datos.material} onChange={cambiar("material")} />, {
-                      ayuda: "Si no sabes cuál, dinos si irá al sol, al calor o cargará peso.",
-                    })}
-                  </>
-                )}
-                {campo("plazo", "¿Para cuándo?", (p) => <input {...p} value={datos.plazo} onChange={cambiar("plazo")} />, {
-                  ayuda: "Una fecha o «sin apuro».",
-                })}
-              </div>
-            </fieldset>
-
-            <fieldset disabled={enviando}>
-              <legend>Referencias, si tienes</legend>
-              <div className="rejilla">
-                <div className="campo todo">
-                  <label className="adjuntar">
-                    <input
-                      type="file"
-                      multiple
-                      accept={ARCHIVOS.extensiones.map((x) => `.${x}`).join(",")}
-                      aria-invalid={!!errores.archivos}
-                      aria-describedby="a-archivos"
-                      onChange={(e) => {
-                        elegirArchivos(e.target.files);
-                        e.target.value = "";
-                      }}
-                    />
-                    <span>Adjuntar modelos o fotos</span>
-                  </label>
-                  <span id="a-archivos" className={errores.archivos ? "campo-error" : "campo-ayuda"}>
-                    {errores.archivos ?? `STL, 3MF, OBJ, STEP, imágenes o PDF. Hasta ${ARCHIVOS.maxCantidad} archivos de ${ARCHIVOS.maxMB} MB.`}
-                  </span>
-                  {archivos.length > 0 && (
-                    <ul className="adjuntos">
-                      {archivos.map((a) => (
-                        <li key={a.name + a.size}>
-                          <span>{a.name}</span>
-                          <span>{(a.size / 1024 / 1024).toLocaleString("es-BO", { maximumFractionDigits: 1, minimumFractionDigits: 1 })} MB</span>
-                          <button type="button" aria-label={`Quitar ${a.name}`} onClick={() => setArchivos((l) => l.filter((x) => x !== a))}>
-                            Quitar
-                          </button>
-                        </li>
-                      ))}
-                    </ul>
-                  )}
-                </div>
-                {campo(
-                  "enlace",
-                  "Enlace de referencia",
-                  (p) => <input {...p} type="url" inputMode="url" placeholder="https://" value={datos.enlace} onChange={cambiar("enlace")} />,
-                  { clase: "todo" },
-                )}
-              </div>
-            </fieldset>
-
-            <fieldset disabled={enviando}>
-              <legend>Tus datos</legend>
-              <div className="rejilla">
-                {campo(
-                  "nombre",
-                  "Nombre",
-                  (p) => <input {...p} autoComplete="name" value={datos.nombre} onChange={cambiar("nombre")} />,
-                  { clase: "todo" },
-                )}
-                <Control nombre="telefono" etiqueta="WhatsApp" error={errores.telefono ?? errorContacto}>
-                  {(p) => <input {...p} type="tel" autoComplete="tel" value={datos.telefono} onChange={cambiar("telefono", "contacto")} />}
-                </Control>
-                <Control nombre="correo" etiqueta="Correo" error={errores.correo} ayuda="Con uno de los dos basta.">
-                  {(p) => <input {...p} type="email" autoComplete="email" value={datos.correo} onChange={cambiar("correo", "contacto")} />}
-                </Control>
-              </div>
-              <div className="trampa" aria-hidden="true">
-                <label>
-                  No completar
-                  <input tabIndex={-1} autoComplete="off" value={datos.sitio} onChange={cambiar("sitio")} />
-                </label>
-              </div>
-            </fieldset>
-          </div>
-
-          <aside className="ticket" aria-label="Resumen de tu cotización">
-            <p className="ticket-servicio">
-              {servicio === "producto" ? (buscarProducto(productoId)?.nombre ?? "Producto") : nombreServicio(servicio)}
-              <span> × {datos.cantidad || "–"}</span>
-            </p>
-            <div className="ticket-precio" aria-live="polite">
-              <ResumenPrecio precio={precio} />
-            </div>
             {estado.fase === "fallo" && (
               <div className="aviso" ref={aviso} tabIndex={-1} role="alert">
                 <strong>Tu solicitud no se envió.</strong>{" "}
@@ -402,9 +527,26 @@ export function Cotizador({ seleccion, alElegir }: { seleccion: Seleccion; alEle
                 </button>
               </div>
             )}
-            <button type="submit" className="btn" aria-disabled={enviando}>
-              {enviando ? estado.texto : "Pedir cotización"}
-            </button>
+            <div className="form-pie">
+              {indice > 0 && (
+                <button type="button" className="btn-linea" disabled={enviando} onClick={() => irA(pasos[indice - 1])}>
+                  Atrás
+                </button>
+              )}
+              <button type="submit" className="btn" aria-disabled={enviando}>
+                {enviando ? estado.texto : paso === "resumen" ? "Pedir cotización" : "Continuar"}
+              </button>
+            </div>
+          </div>
+
+          <aside className="ticket" aria-label="Tu cotización hasta ahora">
+            <p className="ticket-servicio">
+              {producto?.nombre ?? nombreServicio(servicio)}
+              {pide("cantidad") && <span> × {datos.cantidad || "–"}</span>}
+            </p>
+            <div className="ticket-precio" aria-live="polite">
+              <ResumenPrecio precio={precio} />
+            </div>
             <p className="ticket-nota">Pedir una cotización no te compromete a comprar. Usamos tus datos solo para responderte.</p>
           </aside>
         </form>
@@ -420,14 +562,13 @@ interface PropsControl {
   "aria-describedby": string | undefined;
 }
 
-const OPCIONALES: Campo[] = ["material", "plazo", "enlace"];
-
 function Control(p: {
   nombre: Campo;
   etiqueta: string;
   error?: string;
   ayuda?: string;
   clase?: string;
+  opcional?: boolean;
   children: (c: PropsControl) => ReactNode;
 }) {
   const id = `c-${p.nombre}`;
@@ -435,7 +576,7 @@ function Control(p: {
   return (
     <div className={`campo ${p.clase ?? ""}`}>
       <label htmlFor={id} className="campo-etiqueta">
-        {p.etiqueta} {OPCIONALES.includes(p.nombre) && <i>opcional</i>}
+        {p.etiqueta} {p.opcional && <i>opcional</i>}
       </label>
       {p.children({ id, name: p.nombre, "aria-invalid": !!p.error, "aria-describedby": pie ? `${id}-pie` : undefined })}
       {pie && (

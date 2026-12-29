@@ -2,6 +2,8 @@
 // por capa. Cada segmento es una forma 2D repetida entre dos capas; `en(t)`
 // permite escalarla o girarla según la altura (t va de 0 a 1 en toda la pieza).
 import { Path, Shape, Vector2 } from "three";
+import type { PiezaId } from "../../shared/modelos";
+import { GATO, LETRAS } from "./trazos";
 
 export type Tono = "cobre" | "marfil" | "grafito";
 export interface Segmento {
@@ -20,8 +22,6 @@ export interface Pieza {
   vista: number;
   segmentos: Segmento[];
 }
-
-export type PiezaId = "tecla" | "engranaje" | "soporte" | "maceta" | "organizador";
 
 const TAU = Math.PI * 2;
 
@@ -67,18 +67,10 @@ function relleno(mx: number, my: number, paso: number, ancho: number) {
   return barras;
 }
 
-// Letras «Ctrl» del isotipo oficial (mismos trazos que CtrlHack_03_Cobre_Fiel.svg).
-const LETRAS = [
-  "M860 320H790Q750 320 725 341Q698 364 684 410Q674 438 690 451Q702 462 729 462H807L813 430H746Q720 430 729 407Q737 385 753 364Q766 348 792 348H843Z",
-  "M895 333H927L917 360H944L934 385H907L889 426Q885 434 896 434H920L910 462H879Q845 462 852 433L872 385H846L857 360H883Z",
-  "M927 462L952 396Q967 360 1009 360H1038L1029 385H1008Q989 385 982 408L962 462Z",
-  "M1066 320H1103L1052 462H1016Z",
-];
-/** Lee el subconjunto M/L/H/V/Q/Z de esos trazos y los centra en la tecla. */
-function letra(d: string) {
-  const k = 1.62 / 420;
-  const X = (x: number) => (x - 890) * k;
-  const Y = (y: number) => (391 - y) * k;
+/** Convierte un trazo de trazos.ts en forma, con escala k y centrado en (cx, cy). */
+function trazo(d: string, k: number, cx: number, cy: number) {
+  const X = (x: number) => (x - cx) * k;
+  const Y = (y: number) => (cy - y) * k;
   const s = new Shape();
   let x = 0;
   let y = 0;
@@ -113,7 +105,7 @@ function tecla(): Pieza {
       { formas: [base()], desde: 33, hasta: 36, contorno: true, en },
       { formas: [rectangulo(2.5, 1.9, 0.2)], desde: 36, hasta: 38, tono: "grafito", en },
       { formas: [pared(base(), rectangulo(2.55, 1.95, 0.21))], desde: 36, hasta: 40, contorno: true, en },
-      { formas: LETRAS.map(letra), desde: 38, hasta: 42, tono: "marfil" },
+      { formas: LETRAS.map((d) => trazo(d, 1.62 / 420, 890, 391)), desde: 38, hasta: 42, tono: "marfil" },
     ],
   };
 }
@@ -194,4 +186,21 @@ function organizador(): Pieza {
   };
 }
 
-export const PIEZAS: Record<PiezaId, () => Pieza> = { tecla, engranaje, soporte, maceta, organizador };
+function gato(): Pieza {
+  const de = (d: string) => trazo(d, 0.0142, 100, 102);
+  const cuerpo = de(GATO.cuerpo);
+  const { x, y, r } = GATO.ojal;
+  cuerpo.holes.push(circulo(r * 0.0142, (x - 100) * 0.0142, (102 - y) * 0.0142));
+  return {
+    capas: 14,
+    altoCapa: 0.03,
+    vista: 0.35,
+    segmentos: [
+      { formas: [cuerpo], desde: 0, hasta: 10, contorno: true },
+      { formas: GATO.cara.map(de), desde: 10, hasta: 14, tono: "marfil" },
+    ],
+  };
+}
+
+/** Para sumar un modelo: escribe su función, añádelo a PiezaId y a este registro. */
+export const PIEZAS: Record<PiezaId, () => Pieza> = { tecla, engranaje, soporte, maceta, organizador, gato };

@@ -8,6 +8,8 @@ create table public.cotizaciones_3d (
     check (estado in ('recibida', 'en_revision', 'cotizada', 'aceptada', 'cerrada')),
   servicio text not null,
   producto_id text,
+  variante_id text,
+  color text not null default '',
   descripcion text not null default '',
   cantidad integer not null check (cantidad > 0),
   medidas jsonb,

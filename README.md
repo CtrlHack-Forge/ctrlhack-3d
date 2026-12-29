@@ -18,7 +18,7 @@ Para simular la respuesta del equipo, edita `cotizacion.json` de una solicitud (
 | `npm test` | Prueba precios, validación, API y almacenes |
 | `npm run build` | Revisa tipos y compila en `dist/` |
 | `npm run preview` | Sirve lo compilado en http://localhost:3004 |
-| `npm run piezas` | Regenera las imágenes de `public/piezas` (usa Chrome) |
+| `npm run piezas` | Regenera las imágenes de `public/piezas` (usa Chrome). Con `-- --entorno` rehace también los reflejos |
 
 ## Dónde se cambia cada cosa
 
@@ -27,10 +27,19 @@ Para simular la respuesta del equipo, edita `cotizacion.json` de una solicitud (
 | WhatsApp y correo | `.env.local` (ver `.env.example`) |
 | Productos, precios fijos y moneda | `shared/catalogo.ts` |
 | Reglas del estimado automático | `shared/precios.ts` → `REGLAS` |
-| Servicios, pasos, trabajos reales | `src/data/contenido.ts` |
+| Textos de servicios y etapas, trabajos reales | `src/data/contenido.ts` |
+| Qué pide el formulario en cada servicio | `src/lib/pasos.ts` → `CAMPOS` |
+| Figuras de Servicios y de Proceso | `src/components/Servicios.tsx` y `Proceso.tsx` |
 | Formatos y límites de archivos | `shared/cotizacion.ts` → `ARCHIVOS` (el límite por archivo también está en el bucket) |
 | Colores y tipografía | `src/styles/tokens.css` |
-| Piezas 3D de demostración | `src/three/piezas.ts` |
+| Piezas 3D | `src/three/piezas.ts` (y su id en `shared/modelos.ts`) |
+| Cama, cabezal, luces y reflejos | `src/three/maquina.ts` y `tools/entorno.ts` |
+
+### Añadir un producto
+
+Agrégalo a la lista de `shared/catalogo.ts`. Las categorías, la ficha y el formulario lo recogen solos. Mientras falten datos, déjalos en `null` o vacíos: la página muestra «Por definir». Con precio se vende a precio fijo; sin precio, se cotiza. Las variantes pueden tener su propio precio.
+
+Para que tenga vista 3D, crea la pieza en `src/three/piezas.ts`, añade su id en `shared/modelos.ts`, inclúyela en `scripts/render-piezas.mjs` y ejecuta `npm run piezas`.
 
 ### Añadir una regla de estimado
 

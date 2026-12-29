@@ -1,27 +1,35 @@
 import { useEffect, useState } from "react";
-import { Cotizador, type Seleccion } from "./components/Cotizador";
+import { Catalogo } from "./components/Catalogo";
+import { Cotizador, opcionesDe } from "./components/Cotizador";
 import { Cabecera, Pie } from "./components/Marco";
-import { Catalogo, Portada, Proceso, Servicios, Trabajos } from "./components/Secciones";
+import { Proceso } from "./components/Proceso";
+import { Portada, Trabajos } from "./components/Secciones";
 import { Seguimiento } from "./components/Seguimiento";
+import { Servicios } from "./components/Servicios";
+import type { Seleccion } from "./lib/pasos";
 import { PRODUCTOS } from "../shared/catalogo";
 
 function Inicio() {
-  const [seleccion, setSeleccion] = useState<Seleccion>({ servicio: "personalizada", productoId: PRODUCTOS[0]?.id ?? "" });
+  const [seleccion, setSeleccion] = useState<Seleccion>(() => ({ servicio: "personalizada", ...opcionesDe(PRODUCTOS[0]) }));
+  // Cambia cada vez que se pulsa «Cotizar» fuera del formulario: lo lleva al paso 2.
+  const [llegada, setLlegada] = useState(0);
   // Al llegar con /#seccion desde otra página, el ancla aún no existía cuando
   // el navegador intentó saltar.
   useEffect(() => {
     if (location.hash) document.getElementById(location.hash.slice(1))?.scrollIntoView();
   }, []);
-  const cotizar = (servicio: Seleccion["servicio"], productoId?: string) =>
-    setSeleccion((s) => ({ servicio, productoId: productoId ?? s.productoId }));
+  const cotizar = (cambio: Partial<Seleccion>) => {
+    setSeleccion((s) => ({ ...s, ...cambio }));
+    setLlegada((n) => n + 1);
+  };
   return (
     <>
       <Portada />
-      <Servicios alCotizar={cotizar} />
-      <Catalogo alCotizar={cotizar} />
+      <Servicios alCotizar={(servicio) => cotizar({ servicio })} />
+      <Catalogo alCotizar={(p, o) => cotizar({ servicio: "producto", productoId: p.id, ...o })} />
       <Trabajos />
       <Proceso />
-      <Cotizador seleccion={seleccion} alElegir={setSeleccion} />
+      <Cotizador seleccion={seleccion} alElegir={setSeleccion} llegada={llegada} />
     </>
   );
 }

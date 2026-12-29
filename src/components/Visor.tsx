@@ -1,21 +1,24 @@
-import { useEffect, useId, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState, type KeyboardEvent } from "react";
+import type { PiezaId } from "../../shared/modelos";
+import { sinMovimiento } from "../lib/ver";
 import type { Escena } from "../three/escena";
-import type { PiezaId } from "../three/piezas";
+import { Icono } from "./Icono";
 
 interface Props {
   pieza: PiezaId;
   nombre: string;
-  /** Imprime la pieza sola la primera vez que se ve. */
-  auto?: boolean;
+  /** «portada»: la escena ocupa el fondo de la sección y solo se controla la impresión. */
+  modo?: "completo" | "portada";
 }
 
-const sinMovimiento = () => window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+const GIRO = Math.PI / 6;
 
 /**
- * Visor con control de capas. Three.js se descarga solo cuando el visor se
- * acerca a la pantalla; hasta entonces (o si no hay WebGL) queda la imagen.
+ * Visor de impresión. Three.js se descarga solo cuando el visor se acerca a la
+ * pantalla; hasta entonces (o si no hay WebGL) queda la imagen.
  */
-export function Visor({ pieza, nombre, auto = false }: Props) {
+export function Visor({ pieza, nombre, modo = "completo" }: Props) {
+  const portada = modo === "portada";
   const caja = useRef<HTMLDivElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
   const escena = useRef<Escena | null>(null);
@@ -26,7 +29,20 @@ export function Visor({ pieza, nombre, auto = false }: Props) {
   const [capas, setCapas] = useState(1);
   const [capa, setCapa] = useState(0);
   const [imprimiendo, setImprimiendo] = useState(false);
+  const [tocada, setTocada] = useState(false);
   const id = useId();
+
+  const empezar = (e: Escena) => {
+    const total = e.ponerPieza(actual.current);
+    setCapas(total);
+    if (sinMovimiento()) {
+      e.ponerCapa(Math.round(total * 0.6));
+      setImprimiendo(false);
+    } else {
+      e.imprimir();
+      setImprimiendo(true);
+    }
+  };
 
   useEffect(() => {
     let vivo = true;
@@ -43,14 +59,16 @@ export function Visor({ pieza, nombre, auto = false }: Props) {
             alCambiarCapa: setCapa,
             alTerminar: () => setImprimiendo(false),
             alPerder: () => setFallo(true),
+            alInteractuar: () => setTocada(true),
+            completa: portada,
+            quieta: sinMovimiento(),
+            foco: portada ? (w) => (w > 900 ? { x: 0.71, y: 0.455, ancho: 0.58 } : { x: 0.5, ancho: 1 }) : undefined,
           });
           escena.current = nueva;
-          const total = nueva.ponerPieza(actual.current);
-          setCapas(total);
-          if (auto && !sinMovimiento()) {
-            nueva.imprimir();
-            setImprimiendo(true);
-          } else nueva.ponerCapa(Math.round(total * 0.6));
+          nueva.ponerPieza(actual.current);
+          await nueva.preparar();
+          if (!vivo) return;
+          empezar(nueva);
           setLista(true);
         } catch (err) {
           console.warn("Visor 3D no disponible", err);
@@ -66,52 +84,107 @@ export function Visor({ pieza, nombre, auto = false }: Props) {
       escena.current?.destruir();
       escena.current = null;
     };
-  }, [auto]);
+  }, [portada]);
 
   useEffect(() => {
-    const e = escena.current;
-    if (!e) return;
-    const total = e.ponerPieza(pieza);
-    setCapas(total);
-    e.ponerCapa(sinMovimiento() ? Math.round(total * 0.6) : 0);
-    if (!sinMovimiento()) {
-      e.imprimir();
-      setImprimiendo(true);
-    }
+    if (escena.current && lista) empezar(escena.current);
+    // al cargar ya empieza sola: aquí solo interesa el cambio de pieza
+    // eslint-disable-next-line
   }, [pieza]);
 
+  const terminada = capa >= capas;
   const alternar = () => {
     if (imprimiendo) escena.current?.detener();
     else escena.current?.imprimir();
     setImprimiendo(!imprimiendo);
   };
+  const vista = {
+    izquierda: () => escena.current?.girar(-GIRO),
+    derecha: () => escena.current?.girar(GIRO),
+    acercar: () => escena.current?.acercar(1.25),
+    alejar: () => escena.current?.acercar(0.8),
+    centrar: () => escena.current?.reiniciarVista(),
+  };
+  const tecla = (e: KeyboardEvent) => {
+    const accion: Record<string, (() => void) | undefined> = {
+      ArrowLeft: vista.izquierda,
+      ArrowRight: vista.derecha,
+      ArrowUp: () => escena.current?.inclinar(0.15),
+      ArrowDown: () => escena.current?.inclinar(-0.15),
+      "+": vista.acercar,
+      "-": vista.alejar,
+      "0": vista.centrar,
+    };
+    if (!accion[e.key] || e.ctrlKey || e.metaKey) return;
+    e.preventDefault();
+    accion[e.key]!();
+  };
 
+  const activo = lista && !fallo;
+  const etiqueta = imprimiendo ? "Pausar" : terminada ? "Repetir" : "Imprimir";
   return (
-    <div className={`visor${lista && !fallo ? " lista" : ""}`} ref={caja}>
-      <div className="visor-escena">
+    <div className={`visor visor-${modo}${activo ? " lista" : ""}`} ref={caja}>
+      <div
+        className="visor-escena"
+        {...(activo && !portada
+          ? { tabIndex: 0, role: "group", "aria-label": `${nombre} en 3D. Flechas para girar e inclinar, más y menos para acercar, cero para reiniciar.`, onKeyDown: tecla }
+          : {})}
+      >
         <img src={`/piezas/${pieza}.webp`} alt={`Modelo de demostración: ${nombre}`} width="960" height="720" />
         {!fallo && <canvas ref={canvas} aria-hidden="true" />}
+        {activo && !portada && (
+          <>
+            <span className="visor-estado" role="status">
+              {imprimiendo ? "Imprimiendo" : terminada ? "Pieza terminada" : "En pausa"}
+            </span>
+            <span className={`visor-pista${tocada ? " oculta" : ""}`} aria-hidden="true">
+              <Icono tipo="girar" /> Arrastra para girar
+            </span>
+          </>
+        )}
       </div>
-      {lista && !fallo && (
+      {activo && (
         <div className="visor-control">
-          <label htmlFor={id}>
-            Capa <output>{String(capa).padStart(2, "0")}</output> de {capas}
-          </label>
-          <input
-            id={id}
-            type="range"
-            min={0}
-            max={capas}
-            value={capa}
-            style={{ "--avance": `${(capa / capas) * 100}%` } as React.CSSProperties}
-            onChange={(e) => {
-              setImprimiendo(false);
-              escena.current?.ponerCapa(Number(e.target.value));
-            }}
-          />
-          <button type="button" onClick={alternar}>
-            {imprimiendo ? "Pausar" : capa >= capas ? "Repetir" : "Imprimir"}
+          <button type="button" className="visor-play" onClick={alternar}>
+            <Icono tipo={imprimiendo ? "pausar" : terminada ? "repetir" : "imprimir"} />
+            <span>{etiqueta}</span>
           </button>
+          <div className="visor-capas">
+            <label htmlFor={id}>
+              Capa <b>{String(capa).padStart(2, "0")}</b> de {capas}
+              <span>{Math.round((capa / capas) * 100)} %</span>
+            </label>
+            <input
+              id={id}
+              type="range"
+              min={0}
+              max={capas}
+              value={capa}
+              aria-valuetext={`Capa ${capa} de ${capas}`}
+              style={{ "--avance": `${(capa / capas) * 100}%` } as React.CSSProperties}
+              onChange={(e) => {
+                setImprimiendo(false);
+                escena.current?.ponerCapa(Number(e.target.value));
+              }}
+            />
+          </div>
+          {!portada && (
+            <div className="visor-vista" role="group" aria-label="Vista">
+              {(
+                [
+                  ["izquierda", "Girar a la izquierda"],
+                  ["derecha", "Girar a la derecha"],
+                  ["alejar", "Alejar"],
+                  ["acercar", "Acercar"],
+                  ["centrar", "Reiniciar la vista"],
+                ] as const
+              ).map(([tipo, texto]) => (
+                <button key={tipo} type="button" aria-label={texto} title={texto} onClick={vista[tipo]}>
+                  <Icono tipo={tipo} />
+                </button>
+              ))}
+            </div>
+          )}
         </div>
       )}
     </div>

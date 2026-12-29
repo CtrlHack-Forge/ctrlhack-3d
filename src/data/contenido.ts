@@ -1,57 +1,23 @@
 import type { ServicioId } from "../../shared/catalogo";
-import type { PiezaId } from "../three/piezas";
+import type { PiezaId } from "../../shared/modelos";
 
-export interface Servicio {
+export type LineaId = "propios" | "personalizadas" | "funcionales" | "impresion" | "modelado";
+
+export interface Linea {
+  id: LineaId;
   titulo: string;
   texto: string;
-  traes: string;
-  recibes: string;
   accion: string;
   /** Servicio que se preselecciona en el formulario; null = ir al catálogo. */
   cotizar: ServicioId | null;
 }
 
-export const LINEAS: Servicio[] = [
-  {
-    titulo: "Productos propios",
-    texto: "Objetos diseñados por nosotros, listos para pedir.",
-    traes: "Solo tu elección",
-    recibes: "El producto impreso",
-    accion: "Ver catálogo",
-    cotizar: null,
-  },
-  {
-    titulo: "Piezas personalizadas",
-    texto: "Partimos de tu idea, un boceto o una foto de referencia.",
-    traes: "Una idea o referencia",
-    recibes: "Una pieza única",
-    accion: "Cotizar pieza",
-    cotizar: "personalizada",
-  },
-  {
-    titulo: "Funcionales y prototipos",
-    texto: "Soportes, engranajes y carcasas para robótica o para probar un diseño.",
-    traes: "Medidas y uso",
-    recibes: "Una pieza para probar",
-    accion: "Cotizar prototipo",
-    cotizar: "funcional",
-  },
-  {
-    titulo: "Impresión de tu modelo",
-    texto: "Revisamos tu archivo antes de imprimirlo y te avisamos si algo debe ajustarse.",
-    traes: "Un STL, 3MF, OBJ o STEP",
-    recibes: "Tu modelo impreso",
-    accion: "Cotizar impresión",
-    cotizar: "impresion",
-  },
-  {
-    titulo: "Diseño y modelado",
-    texto: "Creamos el modelo digital. Tú decides si también lo imprimimos.",
-    traes: "Una idea o un plano",
-    recibes: "El archivo 3D",
-    accion: "Cotizar diseño",
-    cotizar: "modelado",
-  },
+export const LINEAS: Linea[] = [
+  { id: "propios", titulo: "Productos propios", texto: "Objetos diseñados por nosotros. Tú solo eliges.", accion: "Ver catálogo", cotizar: null },
+  { id: "personalizadas", titulo: "Piezas personalizadas", texto: "Trae una idea, un boceto o una foto. Te llevas una pieza única.", accion: "Cotizar pieza", cotizar: "personalizada" },
+  { id: "funcionales", titulo: "Funcionales y prototipos", texto: "Soportes, engranajes y carcasas que encajan, mueven o sostienen.", accion: "Cotizar prototipo", cotizar: "funcional" },
+  { id: "impresion", titulo: "Impresión de tu modelo", texto: "Envía tu STL, 3MF, OBJ o STEP. Lo revisamos antes de imprimirlo.", accion: "Cotizar impresión", cotizar: "impresion" },
+  { id: "modelado", titulo: "Diseño y modelado", texto: "De una idea o un plano al archivo 3D. Tú decides si también lo imprimimos.", accion: "Cotizar diseño", cotizar: "modelado" },
 ];
 
 /** Trabajos REALES. Mientras esté vacío, la sección muestra modelos de demostración. */
@@ -70,10 +36,12 @@ export const DEMOS: { id: PiezaId; nombre: string; texto: string }[] = [
   { id: "organizador", nombre: "Organizador", texto: "Siete celdas que comparten paredes para gastar menos material." },
 ];
 
-export const PASOS = [
-  { titulo: "Elige o cuéntanos", texto: "Escoge un producto del catálogo o describe tu idea en el formulario." },
-  { titulo: "Recibe tu cotización", texto: "Revisamos el pedido y publicamos el precio en tu página de seguimiento." },
-  { titulo: "Coordina por WhatsApp", texto: "Si te convence, acordamos ahí el pago y la entrega." },
+export const ETAPAS = [
+  { titulo: "Elige o cuéntanos tu idea", texto: "Escoge un producto del catálogo o descríbenos lo que imaginas." },
+  { titulo: "Diseñamos o revisamos el modelo", texto: "Lo modelamos desde cero o comprobamos que tu archivo se pueda imprimir." },
+  { titulo: "Recibes tu cotización", texto: "El precio aparece en tu página de seguimiento, con un código solo tuyo." },
+  { titulo: "Coordinamos por WhatsApp", texto: "Si te convence, acordamos ahí la compra y la entrega." },
+  { titulo: "Fabricamos y entregamos", texto: "Imprimimos la pieza, la revisamos y llega a tus manos." },
 ];
 
 export const TIPOS_PRECIO = [
