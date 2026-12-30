@@ -3,7 +3,10 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import path from "node:path";
 import { loadEnv, type Connect, type Plugin } from "vite";
+import { catalogoFijo, manejarCatalogo } from "./catalogo.js";
 import { manejarCotizaciones } from "./cotizaciones.js";
+import { CATALOGO_PRUEBA } from "./datos/prueba.js";
+import { catalogoSupabase } from "./stores/catalogo-supabase.js";
 import { almacenLocal } from "./stores/local.js";
 import { almacenSupabase } from "./stores/supabase.js";
 
@@ -12,7 +15,11 @@ export function apiLocal(): Plugin {
   return {
     name: "ctrlhack3d-api-local",
     configResolved(config) {
-      const supabase = almacenSupabase(loadEnv(config.mode, config.root, "SUPABASE_"));
+      // `--mode prueba`: catálogo ficticio y disco, nunca la base real
+      const prueba = config.mode === "prueba";
+      const env = prueba ? {} : loadEnv(config.mode, config.root, "SUPABASE_");
+      const supabase = almacenSupabase(env);
+      const catalogo = catalogoSupabase(env) ?? catalogoFijo(prueba ? CATALOGO_PRUEBA : undefined);
       const local = almacenLocal(path.join(config.root, ".data", "cotizaciones"));
       config.logger.info(`  API de cotizaciones → ${supabase ? "Supabase" : ".data/cotizaciones (solo en este equipo)"}`);
       middleware = async (req, res, next) => {
@@ -21,7 +28,8 @@ export function apiLocal(): Plugin {
         try {
           const pedido = await aRequest(req, url);
           let r = new Response(null, { status: 404 });
-          if (url.pathname === "/api/cotizaciones") r = await manejarCotizaciones(pedido, supabase ?? local.almacen);
+          if (url.pathname === "/api/cotizaciones") r = await manejarCotizaciones(pedido, supabase ?? local.almacen, catalogo);
+          else if (url.pathname === "/api/catalogo") r = await manejarCatalogo(pedido, catalogo);
           else if (!supabase && url.pathname.startsWith("/api/archivos/"))
             r = await local.recibirArchivo(decodeURIComponent(url.pathname.slice("/api/archivos/".length)), pedido);
           await responder(res, r);

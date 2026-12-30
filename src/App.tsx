@@ -1,23 +1,35 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Catalogo } from "./components/Catalogo";
-import { Cotizador, opcionesDe } from "./components/Cotizador";
+import { Cotizador } from "./components/Cotizador";
 import { Cabecera, Pie } from "./components/Marco";
 import { Proceso } from "./components/Proceso";
 import { Portada, Trabajos } from "./components/Secciones";
 import { Seguimiento } from "./components/Seguimiento";
 import { Servicios } from "./components/Servicios";
-import type { Seleccion } from "./lib/pasos";
-import { PRODUCTOS } from "../shared/catalogo";
+import { useCatalogo } from "./lib/catalogo";
+import { elegir, type Seleccion } from "./lib/pasos";
+import { solicitable } from "../shared/catalogo";
 
 function Inicio() {
-  const [seleccion, setSeleccion] = useState<Seleccion>(() => ({ servicio: "personalizada", ...opcionesDe(PRODUCTOS[0]) }));
+  const { catalogo, fase, reintentar } = useCatalogo();
+  const [seleccion, setSeleccion] = useState<Seleccion>({ servicio: "personalizada", ...elegir() });
+  const [cantidad, setCantidad] = useState("1");
   // Cambia cada vez que se pulsa «Cotizar» fuera del formulario: lo lleva al paso 2.
   const [llegada, setLlegada] = useState(0);
   // Al llegar con /#seccion desde otra página, el ancla aún no existía cuando
-  // el navegador intentó saltar.
+  // el navegador intentó saltar. Se repite con el catálogo, que cambia de alto.
+  const movida = useRef(false);
   useEffect(() => {
-    if (location.hash) document.getElementById(location.hash.slice(1))?.scrollIntoView();
-  }, []);
+    if (location.hash && !movida.current) document.getElementById(location.hash.slice(1))?.scrollIntoView();
+    const mover = () => void (movida.current = true);
+    const gestos = ["wheel", "touchstart", "keydown", "pointerdown"] as const;
+    for (const g of gestos) addEventListener(g, mover, { once: true, passive: true });
+    return () => gestos.forEach((g) => removeEventListener(g, mover));
+  }, [fase]);
+  // Un producto propuesto desde el principio, por si se elige ese servicio.
+  useEffect(() => {
+    setSeleccion((s) => (s.productoId ? s : { ...s, ...elegir(catalogo.productos.find(solicitable)) }));
+  }, [catalogo]);
   const cotizar = (cambio: Partial<Seleccion>) => {
     setSeleccion((s) => ({ ...s, ...cambio }));
     setLlegada((n) => n + 1);
@@ -26,10 +38,18 @@ function Inicio() {
     <>
       <Portada />
       <Servicios alCotizar={(servicio) => cotizar({ servicio })} />
-      <Catalogo alCotizar={(p, o) => cotizar({ servicio: "producto", productoId: p.id, ...o })} />
+      <Catalogo
+        catalogo={catalogo}
+        fase={fase}
+        reintentar={reintentar}
+        alCotizar={(p, configuracion, cuantas) => {
+          setCantidad(cuantas);
+          cotizar({ servicio: "producto", productoId: p.id, configuracion });
+        }}
+      />
       <Trabajos />
       <Proceso />
-      <Cotizador seleccion={seleccion} alElegir={setSeleccion} llegada={llegada} />
+      <Cotizador catalogo={catalogo} fase={fase} reintentar={reintentar} cantidad={cantidad} seleccion={seleccion} alElegir={setSeleccion} llegada={llegada} />
     </>
   );
 }

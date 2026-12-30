@@ -1,6 +1,6 @@
 import { useEffect, useId, useRef, useState, type KeyboardEvent } from "react";
 import type { PiezaId } from "../../shared/modelos";
-import { sinMovimiento } from "../lib/ver";
+import { sinMovimiento, soporta3D } from "../lib/ver";
 import type { Escena } from "../three/escena";
 import { Icono } from "./Icono";
 
@@ -12,10 +12,12 @@ interface Props {
 }
 
 const GIRO = Math.PI / 6;
+/** Si en este tiempo no arranca, se avisa y se ofrece reintentar. */
+const ESPERA = 45_000;
 
 /**
  * Visor de impresión. Three.js se descarga solo cuando el visor se acerca a la
- * pantalla; hasta entonces (o si no hay WebGL) queda la imagen.
+ * pantalla; hasta entonces queda la imagen. Si no se puede mostrar, lo dice.
  */
 export function Visor({ pieza, nombre, modo = "completo" }: Props) {
   const portada = modo === "portada";
@@ -25,13 +27,20 @@ export function Visor({ pieza, nombre, modo = "completo" }: Props) {
   const actual = useRef(pieza);
   actual.current = pieza;
   const [lista, setLista] = useState(false);
-  const [fallo, setFallo] = useState(false);
+  const [cargando, setCargando] = useState(false);
+  const [fallo, setFallo] = useState<"" | "sin3d" | "carga">("");
+  const [intento, setIntento] = useState(0);
+  const perdidas = useRef(0);
   const [capas, setCapas] = useState(1);
   const [capa, setCapa] = useState(0);
   const [imprimiendo, setImprimiendo] = useState(false);
   const [tocada, setTocada] = useState(false);
   const id = useId();
 
+  const reintentar = () => {
+    setFallo("");
+    setIntento((n) => n + 1);
+  };
   const empezar = (e: Escena) => {
     const total = e.ponerPieza(actual.current);
     setCapas(total);
@@ -47,18 +56,41 @@ export function Visor({ pieza, nombre, modo = "completo" }: Props) {
   useEffect(() => {
     let vivo = true;
     let pedida = false;
+    let reloj = 0;
+    const fallar = (motivo: "sin3d" | "carga") => {
+      clearTimeout(reloj);
+      if (!vivo) return;
+      escena.current?.destruir();
+      escena.current = null;
+      setCargando(false);
+      setLista(false);
+      setFallo(motivo);
+    };
     const ver = new IntersectionObserver(
       async ([e]) => {
         escena.current?.activar(e.isIntersecting);
         if (!e.isIntersecting || pedida) return;
         pedida = true;
+        if (!soporta3D()) return fallar("sin3d");
+        setCargando(true);
+        let vencida = false;
+        reloj = window.setTimeout(() => {
+          vencida = true;
+          fallar("carga");
+        }, ESPERA);
         try {
           const { crearEscena } = await import("../three/escena");
-          if (!vivo || !canvas.current) return;
+          if (!vivo || vencida || !canvas.current) return;
           const nueva = crearEscena(canvas.current, {
             alCambiarCapa: setCapa,
             alTerminar: () => setImprimiendo(false),
-            alPerder: () => setFallo(true),
+            // El sistema puede quitar la tarjeta gráfica (suspensión, otra
+            // aplicación). La primera vez se recupera sola.
+            alPerder: () => {
+              if (!vivo) return;
+              fallar("carga");
+              if (perdidas.current++ < 1) reintentar();
+            },
             alInteractuar: () => setTocada(true),
             completa: portada,
             quieta: sinMovimiento(),
@@ -67,12 +99,14 @@ export function Visor({ pieza, nombre, modo = "completo" }: Props) {
           escena.current = nueva;
           nueva.ponerPieza(actual.current);
           await nueva.preparar();
-          if (!vivo) return;
+          if (!vivo || escena.current !== nueva) return;
+          clearTimeout(reloj);
           empezar(nueva);
+          setCargando(false);
           setLista(true);
         } catch (err) {
           console.warn("Visor 3D no disponible", err);
-          if (vivo) setFallo(true);
+          fallar("carga");
         }
       },
       { rootMargin: "200px" },
@@ -80,11 +114,12 @@ export function Visor({ pieza, nombre, modo = "completo" }: Props) {
     ver.observe(caja.current!);
     return () => {
       vivo = false;
+      clearTimeout(reloj);
       ver.disconnect();
       escena.current?.destruir();
       escena.current = null;
     };
-  }, [portada]);
+  }, [portada, intento]);
 
   useEffect(() => {
     if (escena.current && lista) empezar(escena.current);
@@ -131,7 +166,7 @@ export function Visor({ pieza, nombre, modo = "completo" }: Props) {
           : {})}
       >
         <img src={`/piezas/${pieza}.webp`} alt={`Modelo de demostración: ${nombre}`} width="960" height="720" />
-        {!fallo && <canvas ref={canvas} aria-hidden="true" />}
+        {!fallo && <canvas key={intento} ref={canvas} aria-hidden="true" />}
         {activo && !portada && (
           <>
             <span className="visor-estado" role="status">
@@ -143,6 +178,24 @@ export function Visor({ pieza, nombre, modo = "completo" }: Props) {
           </>
         )}
       </div>
+      {(cargando || fallo) && (
+        <p className="visor-aviso" role="status">
+          {cargando ? (
+            <>
+              <i aria-hidden="true" /> Preparando la vista 3D…
+            </>
+          ) : fallo === "sin3d" ? (
+            "Vista 3D no disponible en este navegador."
+          ) : (
+            <>
+              La vista 3D no arrancó.{" "}
+              <button type="button" onClick={reintentar}>
+                Reintentar
+              </button>
+            </>
+          )}
+        </p>
+      )}
       {activo && (
         <div className="visor-control">
           <button type="button" className="visor-play" onClick={alternar}>

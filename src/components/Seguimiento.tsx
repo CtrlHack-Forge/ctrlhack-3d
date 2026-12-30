@@ -88,8 +88,18 @@ export function Seguimiento() {
       <p className="recibo-codigo">{datos.codigo}</p>
       <h1>{ESTADOS[datos.estado] ?? datos.estado}</h1>
       <p>
-        {datos.servicio}, {datos.cantidad} {datos.cantidad === 1 ? "unidad" : "unidades"}. Pedida el {fecha(datos.creado)}.
+        {datos.producto || datos.servicio}, {datos.cantidad} {datos.cantidad === 1 ? "unidad" : "unidades"}. Pedida el {fecha(datos.creado)}.
       </p>
+      {datos.detalle.length > 0 && (
+        <dl className="ficha-tecnica">
+          {datos.detalle.map((d) => (
+            <div key={d.etiqueta}>
+              <dt>{d.etiqueta}</dt>
+              <dd>{d.valor}</dd>
+            </div>
+          ))}
+        </dl>
+      )}
       {datos.descripcion && <blockquote>{datos.descripcion}</blockquote>}
       <div className="ticket">
         {oferta ? (

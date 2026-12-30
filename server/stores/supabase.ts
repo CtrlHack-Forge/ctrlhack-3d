@@ -3,12 +3,15 @@ import type { Almacen, Fila } from "../cotizaciones.js";
 
 const BUCKET = "referencias-3d";
 
-export function almacenSupabase(env: Record<string, string | undefined>): Almacen | null {
-  const base = env.SUPABASE_URL?.replace(/\/+$/, "");
+type Entorno = Record<string, string | undefined>;
+const direccion = (env: Entorno) => env.SUPABASE_URL?.replace(/\/+$/, "") ?? "";
+
+/** Llamadas a la API REST, o null si falta configurar Supabase. */
+export function restSupabase(env: Entorno) {
+  const base = direccion(env);
   const clave = env.SUPABASE_SECRET_KEY;
   if (!base || !clave) return null;
-
-  const pedir = async (ruta: string, init: RequestInit = {}) => {
+  return async (ruta: string, init: RequestInit = {}) => {
     const r = await fetch(base + ruta, {
       ...init,
       signal: AbortSignal.timeout(10_000),
@@ -17,6 +20,12 @@ export function almacenSupabase(env: Record<string, string | undefined>): Almace
     if (!r.ok) throw new Error(`Supabase ${r.status} en ${ruta.split("?")[0]}: ${(await r.text()).slice(0, 300)}`);
     return r;
   };
+}
+
+export function almacenSupabase(env: Entorno): Almacen | null {
+  const base = direccion(env);
+  const pedir = restSupabase(env);
+  if (!pedir) return null;
 
   return {
     async crear(fila) {

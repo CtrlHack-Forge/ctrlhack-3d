@@ -1,6 +1,7 @@
 // Qué pregunta cada paso del cotizador según el servicio, y cómo se arma la
 // solicitud. Sin React: se prueba aparte.
-import type { ServicioId } from "../../shared/catalogo";
+import type { Producto, ServicioId } from "../../shared/catalogo";
+import { configuracionInicial, pideReferencias, type Configuracion } from "../../shared/configuracion";
 import type { Campo, Errores } from "../../shared/cotizacion";
 
 export type PasoId = "servicio" | "pieza" | "referencias" | "contacto" | "resumen";
@@ -24,9 +25,11 @@ export type Datos = typeof VACIO;
 export interface Seleccion {
   servicio: ServicioId;
   productoId: string;
-  varianteId: string;
-  color: string;
+  configuracion: Configuracion;
 }
+
+/** Selección inicial de un producto, con sus opciones por defecto. */
+export const elegir = (p?: Producto | null) => ({ productoId: p?.id ?? "", configuracion: configuracionInicial(p) });
 
 type CampoPieza = "descripcion" | "cantidad" | "medidas" | "material" | "plazo";
 
@@ -49,20 +52,13 @@ export const TITULOS: Record<PasoId, string> = {
   resumen: "Revisa y envía",
 };
 
-/** Un producto del catálogo ya está definido: no necesita referencias. */
-export const pasosDe = (servicio: ServicioId): PasoId[] =>
-  servicio === "producto" ? ["servicio", "pieza", "contacto", "resumen"] : ["servicio", "pieza", "referencias", "contacto", "resumen"];
+/** Un producto solo pasa por referencias si las admite. */
+export const pasosDe = (servicio: ServicioId, producto: Producto | null): PasoId[] =>
+  servicio === "producto" && !pideReferencias(producto) ? ["servicio", "pieza", "contacto", "resumen"] : ["servicio", "pieza", "referencias", "contacto", "resumen"];
 
-const DUENO: Record<Campo, PasoId> = {
+/** Lo que no figura (tamaño, color, opciones del producto) se corrige en «pieza». */
+const DUENO: Partial<Record<Campo, PasoId>> = {
   servicio: "servicio",
-  productoId: "pieza",
-  varianteId: "pieza",
-  color: "pieza",
-  descripcion: "pieza",
-  cantidad: "pieza",
-  medidas: "pieza",
-  material: "pieza",
-  plazo: "pieza",
   archivos: "referencias",
   enlace: "referencias",
   nombre: "contacto",
@@ -72,24 +68,23 @@ const DUENO: Record<Campo, PasoId> = {
 };
 
 export const erroresDe = (paso: PasoId, errores: Errores): Errores =>
-  Object.fromEntries(Object.entries(errores).filter(([c]) => DUENO[c as Campo] === paso));
+  Object.fromEntries(Object.entries(errores).filter(([c]) => (DUENO[c as Campo] ?? "pieza") === paso));
 
 /** Primer paso con algo por corregir. */
-export const pasoConError = (servicio: ServicioId, errores: Errores) =>
-  pasosDe(servicio).find((p) => Object.keys(erroresDe(p, errores)).length > 0);
+export const pasoConError = (servicio: ServicioId, errores: Errores, producto: Producto | null) =>
+  pasosDe(servicio, producto).find((p) => Object.keys(erroresDe(p, errores)).length > 0);
 
 export const aMedidas = (d: Datos) => (d.x || d.y || d.z ? { x: Number(d.x), y: Number(d.y), z: Number(d.z) } : null);
 
 /** Solo envía lo que el servicio pregunta, aunque haya datos de otro servicio escritos. */
-export function armarSolicitud(sel: Seleccion, d: Datos, archivos: { name: string; size: number }[]) {
+export function armarSolicitud(sel: Seleccion, d: Datos, archivos: { name: string; size: number }[], elegido: Producto | null) {
   const pide = (c: CampoPieza) => CAMPOS[sel.servicio].includes(c);
   const producto = sel.servicio === "producto";
-  const conReferencias = pasosDe(sel.servicio).includes("referencias");
+  const conReferencias = pasosDe(sel.servicio, elegido).includes("referencias");
   return {
     servicio: sel.servicio,
     productoId: producto ? sel.productoId : null,
-    varianteId: producto ? sel.varianteId || null : null,
-    color: producto ? sel.color : "",
+    configuracion: producto ? sel.configuracion : null,
     descripcion: pide("descripcion") ? d.descripcion : "",
     cantidad: pide("cantidad") ? Number(d.cantidad) : 1,
     medidas: pide("medidas") ? aMedidas(d) : null,

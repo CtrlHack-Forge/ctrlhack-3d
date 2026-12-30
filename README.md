@@ -15,6 +15,7 @@ Para simular la respuesta del equipo, edita `cotizacion.json` de una solicitud (
 
 | Comando | Qué hace |
 |---|---|
+| `npm run dev:prueba` | Igual que `dev`, con un catálogo **ficticio** (precios, materiales y estados inventados) para probar compras |
 | `npm test` | Prueba precios, validación, API y almacenes |
 | `npm run build` | Revisa tipos y compila en `dist/` |
 | `npm run preview` | Sirve lo compilado en http://localhost:3004 |
@@ -25,7 +26,10 @@ Para simular la respuesta del equipo, edita `cotizacion.json` de una solicitud (
 | Qué | Archivo |
 |---|---|
 | WhatsApp y correo | `.env.local` (ver `.env.example`) |
-| Productos, precios fijos y moneda | `shared/catalogo.ts` |
+| Productos, categorías, materiales, colores y precios | `server/datos/catalogo.ts` (o Supabase, ver «Publicar») |
+| Qué puede tener un producto, modalidades y estados | `shared/catalogo.ts` |
+| Cuándo hay precio y cuándo se cotiza | `shared/precios.ts` → `precioProducto` |
+| Búsqueda, orden y relacionados | `shared/busqueda.ts` |
 | Reglas del estimado automático | `shared/precios.ts` → `REGLAS` |
 | Textos de servicios y etapas, trabajos reales | `src/data/contenido.ts` |
 | Qué pide el formulario en cada servicio | `src/lib/pasos.ts` → `CAMPOS` |
@@ -35,9 +39,19 @@ Para simular la respuesta del equipo, edita `cotizacion.json` de una solicitud (
 | Piezas 3D | `src/three/piezas.ts` (y su id en `shared/modelos.ts`) |
 | Cama, cabezal, luces y reflejos | `src/three/maquina.ts` y `tools/entorno.ts` |
 
-### Añadir un producto
+### El catálogo
 
-Agrégalo a la lista de `shared/catalogo.ts`. Las categorías, la ficha y el formulario lo recogen solos. Mientras falten datos, déjalos en `null` o vacíos: la página muestra «Por definir». Con precio se vende a precio fijo; sin precio, se cotiza. Las variantes pueden tener su propio precio.
+La página pide los datos a `/api/catalogo` y no sabe de dónde salen: hoy de `server/datos/catalogo.ts`; con Supabase configurado, de sus tablas. El servidor quita los borradores antes de responder.
+
+Para añadir un producto, agrégalo a `server/datos/catalogo.ts`. Lo que falte se deja en `null` o vacío y la página muestra «Por definir».
+
+- `modalidad`: cómo se vende (`fijo`, `personalizable`, `bajo_pedido`, `cotizacion`).
+- `disponibilidad`: si se puede pedir. Solo `disponible` y `bajo_pedido` aceptan pedidos; `borrador` no sale del servidor; `descontinuado` solo aparece al buscarlo.
+- `variantes`: tamaños, con precio y medidas propios si hace falta.
+- `opciones`: lo que ese producto deja personalizar: `texto` (nombres, grabados), `lista`, `modificacion` y `referencias` (archivos).
+- `recargo` en materiales, colores y opciones: `0` va incluido, un número se suma por unidad y `null` significa «sin precio»: esa elección pasa a cotización. Una `modificacion` siempre se cotiza.
+
+Con precio para todo lo elegido se muestra el total y se compra por WhatsApp o desde la página. Si no, sigue en el cotizador con lo ya elegido. El servidor vuelve a validar y calcular al guardar.
 
 Para que tenga vista 3D, crea la pieza en `src/three/piezas.ts`, añade su id en `shared/modelos.ts`, inclúyela en `scripts/render-piezas.mjs` y ejecuta `npm run piezas`.
 
@@ -63,7 +77,7 @@ El formulario empieza a mostrar el rango como aproximado y sujeto a revisión, y
 
 ## Publicar
 
-1. Crea un proyecto en Supabase y ejecuta `supabase/migrations/0001_cotizaciones_3d.sql`.
+1. Crea un proyecto en Supabase y ejecuta en orden los archivos de `supabase/migrations`. El catálogo pasa a leerse de esas tablas, que empiezan solo con las categorías: carga los productos antes de configurar Vercel.
 2. En Vercel, define `SUPABASE_URL`, `SUPABASE_SECRET_KEY` y `VITE_WHATSAPP`. La clave secreta nunca lleva el prefijo `VITE_`.
 3. Limita la frecuencia de `POST /api/cotizaciones` en el firewall de Vercel.
 4. Cuando el catálogo sea real, quita la etiqueta `noindex` de `index.html`.

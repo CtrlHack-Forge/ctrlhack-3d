@@ -1,20 +1,17 @@
 import { Fragment, useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
-import { PRODUCTOS, SERVICIOS, buscarProducto, formatoPrecio, nombreServicio, precioDe, type Producto } from "../../shared/catalogo";
+import { SERVICIOS, buscarProducto, nombreServicio, solicitable, type Catalogo } from "../../shared/catalogo";
+import { detallar } from "../../shared/configuracion";
 import { ARCHIVOS, errorDeArchivo, validar, type Campo, type Errores } from "../../shared/cotizacion";
 import { calcularPrecio } from "../../shared/precios";
 import { CORREO } from "../config";
 import { ErrorApi, crearCotizacion, guardar, subirArchivo } from "../lib/api";
-import { CAMPOS, TITULOS, VACIO, armarSolicitud, erroresDe, pasoConError, pasosDe, type Datos, type PasoId, type Seleccion } from "../lib/pasos";
+import { CAMPOS, TITULOS, VACIO, armarSolicitud, elegir, erroresDe, pasoConError, pasosDe, type Datos, type PasoId, type Seleccion } from "../lib/pasos";
+import type { FaseCatalogo } from "../lib/catalogo";
+import { Control, type PropsControl } from "./Campo";
+import { Configurador } from "./Configurador";
 import { Icono } from "./Icono";
 import { ResumenPrecio } from "./Precio";
 import { BotonWhatsApp } from "./WhatsApp";
-
-/** Selección inicial de un producto: su primera variante y color, si los tiene. */
-export const opcionesDe = (p?: Producto) => ({
-  productoId: p?.id ?? "",
-  varianteId: p?.variantes[0]?.id ?? "",
-  color: p?.colores[0]?.nombre ?? "",
-});
 
 const DETALLE: Record<Seleccion["servicio"], string> = {
   personalizada: "Tengo una idea, un boceto o una foto",
@@ -39,13 +36,18 @@ type Estado =
   | { fase: "listo"; codigo: string; token: string; sinSubir: string[] };
 
 interface Props {
+  catalogo: Catalogo;
+  fase: FaseCatalogo;
+  reintentar: () => void;
+  /** Cantidad elegida en la ficha; se copia al llegar desde ella. */
+  cantidad: string;
   seleccion: Seleccion;
   alElegir: (s: Seleccion) => void;
   /** Aumenta cuando se llega desde un servicio o producto ya elegido. */
   llegada: number;
 }
 
-export function Cotizador({ seleccion, alElegir, llegada }: Props) {
+export function Cotizador({ catalogo, fase, reintentar, cantidad: pedida, seleccion, alElegir, llegada }: Props) {
   const [paso, setPaso] = useState<PasoId>("servicio");
   const [visitados, setVisitados] = useState<PasoId[]>(["servicio"]);
   const [datos, setDatos] = useState<Datos>(VACIO);
@@ -59,8 +61,8 @@ export function Cotizador({ seleccion, alElegir, llegada }: Props) {
   const titulo = useRef<HTMLLegendElement>(null);
   const moverFoco = useRef(false);
   const { servicio, productoId } = seleccion;
-  const producto = servicio === "producto" ? buscarProducto(productoId) : null;
-  const pasos = pasosDe(servicio);
+  const producto = servicio === "producto" ? buscarProducto(catalogo, productoId) : null;
+  const pasos = pasosDe(servicio, producto);
   const indice = pasos.indexOf(paso);
   const enviando = estado.fase === "enviando";
 
@@ -91,6 +93,7 @@ export function Cotizador({ seleccion, alElegir, llegada }: Props) {
     if (!llegada) return;
     setErrores({});
     setEstado((e) => (e.fase === "enviando" ? e : { fase: "editando" }));
+    if (servicio === "producto") setDatos((d) => ({ ...d, cantidad: pedida }));
     setPaso("pieza");
     setVisitados((v) => [...new Set<PasoId>([...v, "servicio", "pieza"])]);
   }, [llegada]);
@@ -104,13 +107,13 @@ export function Cotizador({ seleccion, alElegir, llegada }: Props) {
     });
   };
 
-  const solicitud = () => armarSolicitud(seleccion, datos, archivos);
+  const solicitud = () => armarSolicitud(seleccion, datos, archivos, producto);
 
   const { cantidad, medidas, material, descripcion, plazo, enlace } = solicitud();
   const precio = calcularPrecio({
     servicio,
-    productoId,
-    varianteId: seleccion.varianteId,
+    producto,
+    configuracion: seleccion.configuracion,
     cantidad: Math.max(1, Math.trunc(cantidad) || 1),
     medidas: medidas && medidas.x > 0 && medidas.y > 0 && medidas.z > 0 ? medidas : null,
     material,
@@ -119,7 +122,7 @@ export function Cotizador({ seleccion, alElegir, llegada }: Props) {
   const mostrarErrores = (e: Errores) => {
     setErrores(e);
     setEstado({ fase: "editando" });
-    const donde = pasoConError(servicio, e);
+    const donde = pasoConError(servicio, e, producto);
     if (donde) {
       setPaso(donde);
       setVisitados((v) => (v.includes(donde) ? v : [...v, donde]));
@@ -143,7 +146,7 @@ export function Cotizador({ seleccion, alElegir, llegada }: Props) {
     e.preventDefault();
     if (enviando) return;
     const cuerpo = solicitud();
-    const r = validar(cuerpo);
+    const r = validar(cuerpo, catalogo.productos);
     if (paso !== "resumen") {
       const aqui = r.ok ? {} : erroresDe(paso, r.errores);
       if (Object.keys(aqui).length) return mostrarErrores(aqui);
@@ -169,7 +172,6 @@ export function Cotizador({ seleccion, alElegir, llegada }: Props) {
     }
   }
 
-  const variante = producto?.variantes.find((v) => v.id === seleccion.varianteId)?.nombre;
   const pide = (c: (typeof CAMPOS)[typeof servicio][number]) => CAMPOS[servicio].includes(c);
   const conMedidas = datos.x || datos.y || datos.z;
   /** Lo que se va a enviar, agrupado por el paso donde se edita. */
@@ -182,8 +184,7 @@ export function Cotizador({ seleccion, alElegir, llegada }: Props) {
       paso: "pieza",
       datos: [
         ["Producto", producto?.nombre],
-        ["Variante", variante],
-        ["Color", producto ? seleccion.color : ""],
+        ...(producto ? detallar(producto, seleccion.configuracion, catalogo).map((d): [string, string] => [d.etiqueta, d.valor]) : []),
         ["Descripción", descripcion],
         ["Cantidad", pide("cantidad") && datos.cantidad],
         ["Medidas (mm)", !!medidas && !!conMedidas && `${datos.x} × ${datos.y} × ${datos.z}`],
@@ -334,45 +335,59 @@ export function Cotizador({ seleccion, alElegir, llegada }: Props) {
     ),
     pieza: () => (
       <div className="rejilla">
-        {servicio === "producto" && (
+        {servicio === "producto" && !producto && (
+          <div className="campo todo" role="status">
+            {fase === "cargando" ? (
+              "Cargando el catálogo…"
+            ) : fase === "fallo" ? (
+              <>
+                <p>No pudimos cargar el catálogo.</p>
+                <button type="button" className="btn-linea" onClick={reintentar}>
+                  Volver a intentar
+                </button>
+              </>
+            ) : (
+              "Por ahora no hay productos para pedir. Elige otro servicio y cuéntanos qué necesitas."
+            )}
+          </div>
+        )}
+        {servicio === "producto" && producto && (
           <>
             {campo(
               "productoId",
               "Producto",
               (p) => (
-                <select {...p} value={productoId} onChange={(e) => alElegir({ servicio, ...opcionesDe(buscarProducto(e.target.value) ?? undefined) })}>
-                  {PRODUCTOS.map((x) => (
-                    <option key={x.id} value={x.id}>
-                      {x.nombre}
-                      {x.ejemplo ? " (demostración)" : ""}
-                    </option>
-                  ))}
+                <select
+                  {...p}
+                  value={productoId}
+                  onChange={(e) => {
+                    setErrores({});
+                    alElegir({ servicio, ...elegir(buscarProducto(catalogo, e.target.value)) });
+                  }}
+                >
+                  {catalogo.productos
+                    .filter((x) => solicitable(x) || x.id === productoId)
+                    .map((x) => (
+                      <option key={x.id} value={x.id}>
+                        {x.nombre}
+                        {x.ejemplo ? " (demostración)" : ""}
+                      </option>
+                    ))}
                 </select>
               ),
               { clase: "todo" },
             )}
-            {!!producto?.variantes.length &&
-              campo("varianteId", "Variante", (p) => (
-                <select {...p} value={seleccion.varianteId} onChange={(e) => alElegir({ ...seleccion, varianteId: e.target.value })}>
-                  {producto.variantes.map((v) => {
-                    const monto = precioDe(producto, v.id);
-                    return (
-                      <option key={v.id} value={v.id}>
-                        {v.nombre}
-                        {monto != null && ` (${formatoPrecio(monto)})`}
-                      </option>
-                    );
-                  })}
-                </select>
-              ))}
-            {!!producto?.colores.length &&
-              campo("color", "Color", (p) => (
-                <select {...p} value={seleccion.color} onChange={(e) => alElegir({ ...seleccion, color: e.target.value })}>
-                  {producto.colores.map((c) => (
-                    <option key={c.nombre}>{c.nombre}</option>
-                  ))}
-                </select>
-              ))}
+            <Configurador
+              producto={producto}
+              catalogo={catalogo}
+              valor={seleccion.configuracion}
+              errores={errores}
+              prefijo="c"
+              alCambiar={(configuracion, campo) => {
+                alElegir({ ...seleccion, configuracion });
+                setErrores(({ [campo]: _, ...e }) => e);
+              }}
+            />
           </>
         )}
         {CAMPOS[servicio].map((c) => (
@@ -534,7 +549,7 @@ export function Cotizador({ seleccion, alElegir, llegada }: Props) {
                 </button>
               )}
               <button type="submit" className="btn" aria-disabled={enviando}>
-                {enviando ? estado.texto : paso === "resumen" ? "Pedir cotización" : "Continuar"}
+                {enviando ? estado.texto : paso === "resumen" ? (producto && precio.tipo === "fijo" ? "Enviar pedido" : "Pedir cotización") : "Continuar"}
               </button>
             </div>
           </div>
@@ -547,43 +562,10 @@ export function Cotizador({ seleccion, alElegir, llegada }: Props) {
             <div className="ticket-precio" aria-live="polite">
               <ResumenPrecio precio={precio} />
             </div>
-            <p className="ticket-nota">Pedir una cotización no te compromete a comprar. Usamos tus datos solo para responderte.</p>
+            <p className="ticket-nota">{precio.tipo === "fijo" ? "Enviar el pedido no es un pago: antes coordinamos contigo." : "Pedir una cotización no te compromete a comprar."} Usamos tus datos solo para responderte.</p>
           </aside>
         </form>
       </div>
     </section>
-  );
-}
-
-interface PropsControl {
-  id: string;
-  name: string;
-  "aria-invalid": boolean;
-  "aria-describedby": string | undefined;
-}
-
-function Control(p: {
-  nombre: Campo;
-  etiqueta: string;
-  error?: string;
-  ayuda?: string;
-  clase?: string;
-  opcional?: boolean;
-  children: (c: PropsControl) => ReactNode;
-}) {
-  const id = `c-${p.nombre}`;
-  const pie = p.error ?? p.ayuda;
-  return (
-    <div className={`campo ${p.clase ?? ""}`}>
-      <label htmlFor={id} className="campo-etiqueta">
-        {p.etiqueta} {p.opcional && <i>opcional</i>}
-      </label>
-      {p.children({ id, name: p.nombre, "aria-invalid": !!p.error, "aria-describedby": pie ? `${id}-pie` : undefined })}
-      {pie && (
-        <span id={`${id}-pie`} className={p.error ? "campo-error" : "campo-ayuda"}>
-          {pie}
-        </span>
-      )}
-    </div>
   );
 }

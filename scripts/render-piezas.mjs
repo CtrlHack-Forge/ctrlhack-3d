@@ -30,9 +30,9 @@ try {
   }
   await pagina.evaluate(() => window.lista());
   const dir = "public/piezas/";
-  for (const id of ["tecla", "engranaje", "soporte", "maceta", "organizador"]) await guardar(`${dir}${id}.webp`, id, 1, 960, 720);
+  for (const id of ["tecla", "engranaje", "soporte", "maceta", "organizador", "gato"]) await guardar(`${dir}${id}.webp`, id, 1, 960, 720);
   // Fichas del catálogo: otros ángulos de cada producto.
-  for (const id of ["tecla", "maceta", "organizador"]) {
+  for (const id of ["tecla", "maceta", "organizador", "engranaje", "soporte", "gato"]) {
     await guardar(`${dir}${id}-arriba.webp`, id, 1, 960, 720, { elevacion: 1.4, zoom: 1.15 });
     await guardar(`${dir}${id}-detalle.webp`, id, 1, 960, 720, { elevacion: 0.3, giro: 1.1, zoom: 1.7 });
   }

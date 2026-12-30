@@ -1,6 +1,7 @@
 // Forma y validación de una solicitud. El mismo código corre en el formulario
 // (para avisar al instante) y en el servidor (que nunca confía en el navegador).
-import { PRODUCTOS, SERVICIOS, type Producto, type ServicioId } from "./catalogo.js";
+import { SERVICIOS, solicitable, type Producto, type ServicioId } from "./catalogo.js";
+import { pideReferencias, validarConfiguracion, type CampoConfiguracion, type Configuracion, type Detalle } from "./configuracion.js";
 import type { Medidas, Precio } from "./precios.js";
 
 export const ARCHIVOS = {
@@ -17,8 +18,7 @@ export interface ArchivoDeclarado {
 export interface Solicitud {
   servicio: ServicioId;
   productoId: string | null;
-  varianteId: string | null;
-  color: string;
+  configuracion: Configuracion | null;
   descripcion: string;
   cantidad: number;
   medidas: Medidas | null;
@@ -31,7 +31,7 @@ export interface Solicitud {
   archivos: ArchivoDeclarado[];
 }
 
-export type Campo = keyof Solicitud | "contacto";
+export type Campo = keyof Solicitud | "contacto" | CampoConfiguracion;
 export type Errores = Partial<Record<Campo, string>>;
 
 export const ESTADOS = {
@@ -48,6 +48,9 @@ export interface Seguimiento {
   codigo: string;
   estado: Estado;
   servicio: string;
+  /** Nombre del producto y lo elegido, si es del catálogo. */
+  producto: string;
+  detalle: Detalle[];
   descripcion: string;
   cantidad: number;
   creado: string;
@@ -76,7 +79,7 @@ export function errorDeArchivo(a: ArchivoDeclarado): string | null {
   return null;
 }
 
-export function validar(crudo: unknown, productos: Producto[] = PRODUCTOS): { ok: true; valor: Solicitud } | { ok: false; errores: Errores } {
+export function validar(crudo: unknown, productos: Producto[]): { ok: true; valor: Solicitud } | { ok: false; errores: Errores } {
   const d = (typeof crudo === "object" && crudo !== null ? crudo : {}) as Record<string, unknown>;
   const errores: Errores = {};
 
@@ -84,17 +87,17 @@ export function validar(crudo: unknown, productos: Producto[] = PRODUCTOS): { ok
   if (!servicio) errores.servicio = "Elige qué necesitas.";
 
   let productoId: string | null = null;
-  let varianteId: string | null = null;
-  let color = "";
+  let configuracion: Configuracion | null = null;
+  let producto: Producto | null = null;
   if (servicio === "producto") {
-    const producto = productos.find((p) => p.id === d.productoId);
+    producto = productos.find((p) => p.id === d.productoId) ?? null;
     productoId = producto?.id ?? null;
     if (!producto) errores.productoId = "Elige un producto del catálogo.";
+    else if (!solicitable(producto)) errores.productoId = "Este producto no se puede pedir por ahora.";
     else {
-      varianteId = producto.variantes.find((v) => v.id === d.varianteId)?.id ?? null;
-      if (producto.variantes.length && !varianteId) errores.varianteId = "Elige una variante.";
-      color = producto.colores.find((c) => c.nombre === d.color)?.nombre ?? "";
-      if (producto.colores.length && !color) errores.color = "Elige un color.";
+      const r = validarConfiguracion(producto, d.configuracion);
+      configuracion = r.valor;
+      Object.assign(errores, r.errores);
     }
   }
 
@@ -145,12 +148,15 @@ export function validar(crudo: unknown, productos: Producto[] = PRODUCTOS): { ok
       if (error) errores.archivos ??= error;
       archivos.push(archivo);
     }
+  if (producto?.opciones.some((o) => o.tipo === "referencias" && o.obligatoria) && !lista.length && !enlace)
+    errores.archivos ??= "Adjunta tu referencia o pega un enlace.";
+  if (producto && !pideReferencias(producto) && (lista.length || enlace)) errores.archivos ??= "Este producto no admite archivos.";
   if (servicio === "impresion" && !lista.length && !enlace) errores.archivos ??= "Adjunta tu modelo o pega un enlace para descargarlo.";
 
   if (!servicio || Object.keys(errores).length) return { ok: false, errores };
   return {
     ok: true,
-    valor: { servicio, productoId, varianteId, color, descripcion, cantidad, medidas, material, plazo, enlace, nombre, telefono, correo, archivos },
+    valor: { servicio, productoId, configuracion, descripcion, cantidad, medidas, material, plazo, enlace, nombre, telefono, correo, archivos },
   };
 }
 

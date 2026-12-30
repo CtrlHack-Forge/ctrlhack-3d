@@ -4,11 +4,14 @@ import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { manejarCotizaciones } from "../server/cotizaciones";
+import { catalogoFijo } from "../server/catalogo";
+import { manejarCotizaciones as manejar, type Almacen } from "../server/cotizaciones";
+import { CATALOGO_PRUEBA } from "../server/datos/prueba";
 import { almacenLocal } from "../server/stores/local";
 import { almacenSupabase } from "../server/stores/supabase";
-import { PRODUCTOS, filtrarProductos, type Filtro, type Producto } from "../shared/catalogo";
-import { validar } from "../shared/cotizacion";
+import { buscarProducto, publico } from "../shared/catalogo";
+import { configuracionInicial } from "../shared/configuracion";
+import { validar as validarCon } from "../shared/cotizacion";
 import { calcularPrecio, type DatosPrecio, type ReglaEstimado } from "../shared/precios";
 import { VACIO, armarSolicitud, erroresDe, pasoConError, pasosDe } from "../src/lib/pasos";
 
@@ -25,24 +28,14 @@ const post = (d: unknown) =>
   new Request("http://x/api/cotizaciones", { method: "POST", body: typeof d === "string" ? d : JSON.stringify(d) });
 const get = (t: string) => new Request("http://x/api/cotizaciones", { headers: { Authorization: `Bearer ${t}` } });
 
-const productoReal: Producto = {
-  id: "a",
-  nombre: "A",
-  categoria: "hogar",
-  descripcion: "",
-  imagenes: [{ src: "/a.webp", alt: "A" }],
-  dimensiones: { x: 10, y: 20, z: 30 },
-  colores: [{ nombre: "Negro", hex: "#000" }],
-  variantes: [
-    { id: "s", nombre: "Pequeña", precio: null },
-    { id: "l", nombre: "Grande", precio: 40 },
-  ],
-  precio: 15,
-  ejemplo: false,
-};
+const catalogo = publico(CATALOGO_PRUEBA);
+const llavero = buscarProducto(catalogo, "p-llavero")!;
+const organizador = buscarProducto(catalogo, "p-organizador")!;
+const validar = (d: unknown) => validarCon(d, catalogo.productos);
+const manejarCotizaciones = (req: Request, almacen: Almacen | null) => manejar(req, almacen, catalogoFijo(CATALOGO_PRUEBA));
 
 describe("precios", () => {
-  const datos: DatosPrecio = { servicio: "funcional", productoId: null, cantidad: 3, medidas: { x: 10, y: 10, z: 10 }, material: "" };
+  const datos: DatosPrecio = { servicio: "funcional", cantidad: 3, medidas: { x: 10, y: 10, z: 10 }, material: "" };
   const regla: ReglaEstimado = {
     id: "prueba",
     servicios: ["funcional"],
@@ -58,59 +51,31 @@ describe("precios", () => {
     expect(calcularPrecio({ ...datos, medidas: { x: 200, y: 1, z: 1 } }, [regla]).tipo).toBe("personalizada");
     expect(calcularPrecio(datos, [{ ...regla, calcular: () => ({ min: NaN, max: 1 }) }]).tipo).toBe("personalizada");
   });
-  it("precio fijo por cantidad, y personalizada si aún no tiene precio", () => {
-    const p = productoReal;
-    const d: DatosPrecio = { ...datos, servicio: "producto", productoId: "a" };
-    expect(calcularPrecio(d, [], [{ ...p, precio: 15 }])).toEqual({ tipo: "fijo", unitario: 15, total: 45 });
-    expect(calcularPrecio(d, [], [{ ...p, precio: null }]).tipo).toBe("personalizada");
-  });
-});
-
-describe("catálogo", () => {
-  const cotizable: Producto = { ...productoReal, id: "b", categoria: "escritorio", precio: null, variantes: [] };
-  const ids = (f: Filtro) => filtrarProductos([productoReal, cotizable], f).map((p) => p.id);
-  it("filtra por categoría y por tipo de precio", () => {
-    expect(ids({ categoria: null, venta: null })).toEqual(["a", "b"]);
-    expect(ids({ categoria: "hogar", venta: null })).toEqual(["a"]);
-    expect(ids({ categoria: null, venta: "cotizar" })).toEqual(["b"]);
-    expect(ids({ categoria: "escritorio", venta: "fijo" })).toEqual([]);
-  });
-  it("la variante puede tener su propio precio", () => {
-    const d: DatosPrecio = { servicio: "producto", productoId: "a", cantidad: 2, medidas: null, material: "" };
-    expect(calcularPrecio({ ...d, varianteId: "l" }, [], [productoReal])).toEqual({ tipo: "fijo", unitario: 40, total: 80 });
-    expect(calcularPrecio({ ...d, varianteId: "s" }, [], [productoReal])).toEqual({ tipo: "fijo", unitario: 15, total: 30 });
-  });
-  it("exige una variante y un color que existan", () => {
-    const pedir = (c: object) => validar({ ...base, servicio: "producto", productoId: "a", archivos: [], ...c }, [productoReal]);
-    expect(pedir({ varianteId: "l", color: "Negro" })).toMatchObject({ ok: true, valor: { varianteId: "l", color: "Negro" } });
-    expect(pedir({ varianteId: "x", color: "Rosa" })).toMatchObject({ ok: false, errores: { varianteId: expect.any(String), color: expect.any(String) } });
-  });
-  it("las demostraciones no llevan precio, medidas ni colores inventados", () => {
-    for (const p of PRODUCTOS.filter((x) => x.ejemplo)) expect(p).toMatchObject({ precio: null, dimensiones: null, colores: [], variantes: [] });
-  });
 });
 
 describe("pasos del cotizador", () => {
-  const sel = { servicio: "personalizada", productoId: "a", varianteId: "l", color: "Negro" } as const;
+  const sel = { servicio: "personalizada", productoId: "p-organizador", configuracion: configuracionInicial(organizador) } as const;
   const datos = { ...VACIO, descripcion: "Un llavero de gato", x: "10", y: "20", z: "3", material: "negro", cantidad: "4", enlace: "https://x.com", nombre: "Ana", correo: "a@b.co" };
   const archivos = [{ name: "foto.png", size: 9 }];
-  it("un producto no pasa por referencias", () => {
-    expect(pasosDe("producto")).not.toContain("referencias");
-    expect(pasosDe("impresion")).toHaveLength(5);
+  it("un producto solo pasa por referencias si las admite", () => {
+    expect(pasosDe("producto", organizador)).not.toContain("referencias");
+    expect(pasosDe("producto", llavero)).toContain("referencias");
+    expect(pasosDe("impresion", null)).toHaveLength(5);
   });
   it("solo envía lo que pregunta el servicio elegido", () => {
-    expect(armarSolicitud(sel, datos, archivos)).toMatchObject({ productoId: null, color: "", cantidad: 4, material: "negro", archivos: [{ nombre: "foto.png", bytes: 9 }] });
-    expect(armarSolicitud({ ...sel, servicio: "producto" }, datos, archivos)).toMatchObject({ productoId: "a", varianteId: "l", medidas: null, material: "", enlace: "", archivos: [] });
-    expect(armarSolicitud({ ...sel, servicio: "modelado" }, datos, archivos)).toMatchObject({ cantidad: 1, material: "", medidas: { x: 10, y: 20, z: 3 } });
+    expect(armarSolicitud(sel, datos, archivos, null)).toMatchObject({ productoId: null, configuracion: null, cantidad: 4, material: "negro", archivos: [{ nombre: "foto.png", bytes: 9 }] });
+    expect(armarSolicitud({ ...sel, servicio: "producto" }, datos, archivos, organizador)).toMatchObject({ productoId: "p-organizador", configuracion: { varianteId: "s", colorId: "cobre" }, medidas: null, material: "", enlace: "", archivos: [] });
+    expect(armarSolicitud({ ...sel, servicio: "modelado" }, datos, archivos, null)).toMatchObject({ cantidad: 1, material: "", medidas: { x: 10, y: 20, z: 3 } });
   });
   it("cada error lleva al paso donde se corrige", () => {
     const e = { correo: "x", descripcion: "y" };
-    expect(pasoConError("personalizada", e)).toBe("pieza");
+    expect(pasoConError("personalizada", e, null)).toBe("pieza");
     expect(erroresDe("contacto", e)).toEqual({ correo: "x" });
-    expect(pasoConError("personalizada", {})).toBeUndefined();
+    expect(pasoConError("personalizada", {}, null)).toBeUndefined();
+    expect(pasoConError("producto", { "opcion.nombre": "x" }, llavero)).toBe("pieza");
   });
   it("imprimir un modelo pide el archivo o un enlace, no una descripción", () => {
-    const pedir = (d: object, a = archivos) => validar(armarSolicitud({ ...sel, servicio: "impresion" }, { ...datos, descripcion: "", enlace: "", ...d }, a));
+    const pedir = (d: object, a = archivos) => validar(armarSolicitud({ ...sel, servicio: "impresion" }, { ...datos, descripcion: "", enlace: "", ...d }, a, null));
     expect(pedir({}).ok).toBe(true);
     expect(pedir({ enlace: "https://x.com/a.stl" }, []).ok).toBe(true);
     expect(pedir({}, [])).toMatchObject({ ok: false, errores: { archivos: expect.any(String) } });
@@ -166,6 +131,16 @@ describe("API con almacén en disco", () => {
     expect(s).toMatchObject({ codigo, estado: "recibida", cantidad: 2, precio: { tipo: "personalizada" }, oferta: null });
     expect(JSON.stringify(s)).not.toContain("example.com");
     expect((await manejarCotizaciones(get("x".repeat(32)), local.almacen)).status).toBe(404);
+  });
+
+  it("guarda lo elegido con el precio del servidor y lo muestra en el seguimiento", async () => {
+    const { almacen } = almacenLocal(dir);
+    const pedido = { ...base, servicio: "producto", productoId: "p-llavero", archivos: [], cantidad: 2, total: 1, configuracion: { colorId: "cobre", materialId: "b", opciones: { nombre: "Ana", grabado: "2026", argolla: "simple", inventada: "x" } } };
+    const { token } = await (await manejarCotizaciones(post(pedido), almacen)).json();
+    const s = await (await manejarCotizaciones(get(token), almacen)).json();
+    expect(s).toMatchObject({ producto: "Llavero de gato con nombre", precio: { tipo: "fijo", unitario: 40.5, total: 81 } });
+    expect(s.detalle).toContainEqual({ etiqueta: "Nombre", valor: "Ana" });
+    expect(JSON.stringify(s)).not.toContain("inventada");
   });
 
   it("responde con el error correcto", async () => {

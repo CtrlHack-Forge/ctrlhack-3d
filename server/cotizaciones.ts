@@ -1,9 +1,11 @@
 // API de cotizaciones. Usa Request/Response estándar: la misma función corre en
 // Vercel (api/cotizaciones.ts) y en desarrollo (server/dev-api.ts).
 import { createHash, randomBytes, randomInt } from "node:crypto";
-import { nombreServicio } from "../shared/catalogo.js";
+import { CATALOGO_VACIO, buscarProducto, nombreServicio, publico } from "../shared/catalogo.js";
+import { detallar, type Configuracion, type Detalle } from "../shared/configuracion.js";
 import { validar, type Estado, type RespuestaCreada, type Seguimiento, type Subida } from "../shared/cotizacion.js";
 import { calcularPrecio, type Medidas, type Precio } from "../shared/precios.js";
+import type { FuenteCatalogo } from "./catalogo.js";
 
 /** Fila guardada. Los nombres coinciden con las columnas de la tabla en Supabase. */
 export interface Fila {
@@ -12,8 +14,10 @@ export interface Fila {
   estado: Estado;
   servicio: string;
   producto_id: string | null;
-  variante_id: string | null;
-  color: string;
+  /** Nombre y opciones tal como se veían al pedir: el catálogo puede cambiar después. */
+  producto_nombre: string;
+  configuracion: Configuracion | null;
+  detalle: Detalle[];
   descripcion: string;
   cantidad: number;
   medidas: Medidas | null;
@@ -44,10 +48,10 @@ const json = (cuerpo: unknown, status = 200) =>
   Response.json(cuerpo, { status, headers: { "Cache-Control": "no-store" } });
 const hash = (token: string) => createHash("sha256").update(token).digest("hex");
 
-export async function manejarCotizaciones(req: Request, almacen: Almacen | null): Promise<Response> {
+export async function manejarCotizaciones(req: Request, almacen: Almacen | null, fuente: FuenteCatalogo): Promise<Response> {
   if (!almacen) return json({ error: "no_configurado" }, 503);
   try {
-    if (req.method === "POST") return await crear(req, almacen);
+    if (req.method === "POST") return await crear(req, almacen, fuente);
     if (req.method === "GET") return await consultar(req, almacen);
     return json({ error: "metodo" }, 405);
   } catch (e) {
@@ -56,7 +60,7 @@ export async function manejarCotizaciones(req: Request, almacen: Almacen | null)
   }
 }
 
-async function crear(req: Request, almacen: Almacen) {
+async function crear(req: Request, almacen: Almacen, fuente: FuenteCatalogo) {
   const cuerpo = await req.text();
   if (cuerpo.length > MAX_CUERPO) return json({ error: "muy_grande" }, 413);
   let datos: Record<string, unknown>;
@@ -68,9 +72,12 @@ async function crear(req: Request, almacen: Almacen) {
   // Campo trampa: invisible para personas, los bots lo rellenan.
   if (datos?.sitio) return json({ error: "formato" }, 400);
 
-  const r = validar(datos);
+  // Los precios y las opciones salen del catálogo del servidor, no de lo que diga el navegador.
+  const catalogo = datos?.servicio === "producto" ? publico(await fuente.leer()) : CATALOGO_VACIO;
+  const r = validar(datos, catalogo.productos);
   if (!r.ok) return json({ error: "validacion", errores: r.errores }, 422);
   const s = r.valor;
+  const producto = buscarProducto(catalogo, s.productoId);
 
   const codigo = "CH3D-" + Array.from({ length: 6 }, () => ALFABETO[randomInt(ALFABETO.length)]).join("");
   const token = randomBytes(24).toString("base64url");
@@ -80,8 +87,9 @@ async function crear(req: Request, almacen: Almacen) {
     estado: "recibida",
     servicio: s.servicio,
     producto_id: s.productoId,
-    variante_id: s.varianteId,
-    color: s.color,
+    producto_nombre: producto?.nombre ?? "",
+    configuracion: s.configuracion,
+    detalle: producto && s.configuracion ? detallar(producto, s.configuracion, catalogo) : [],
     descripcion: s.descripcion,
     cantidad: s.cantidad,
     medidas: s.medidas,
@@ -92,7 +100,7 @@ async function crear(req: Request, almacen: Almacen) {
     telefono: s.telefono,
     correo: s.correo,
     archivos: s.archivos.map((a, i) => ({ ...a, ruta: `${codigo}/${i + 1}-${nombreSeguro(a.nombre)}` })),
-    precio_calculado: calcularPrecio(s),
+    precio_calculado: calcularPrecio({ ...s, producto }),
     oferta_monto: null,
     oferta_mensaje: "",
     creado_en: new Date().toISOString(),
@@ -121,6 +129,8 @@ async function consultar(req: Request, almacen: Almacen) {
     codigo: f.codigo,
     estado: f.estado,
     servicio: nombreServicio(f.servicio),
+    producto: f.producto_nombre ?? "",
+    detalle: f.detalle ?? [],
     descripcion: f.descripcion,
     cantidad: f.cantidad,
     creado: f.creado_en,

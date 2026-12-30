@@ -448,14 +448,17 @@ export function crearEscena(canvas: HTMLCanvasElement, op: Opciones = {}): Escen
       preparando = true;
       cancelAnimationFrame(rayo);
       rayo = 0;
-      mundo.environment = await cargarEntorno();
+      // Sin los reflejos la pieza se ve más apagada, pero se puede usar igual.
+      mundo.environment = await cargarEntorno().catch((e) => (console.warn("Sin reflejos", e), null));
       if (destruida) return;
       colocarCamara();
       const materiales = renderer.compileAsync(mundo, camara);
       renderer.setRenderTarget(sombras.destino);
       const sombra = renderer.compileAsync(sombras.escena, camara, mundo);
       renderer.setRenderTarget(null);
-      await Promise.all([materiales, sombra]);
+      // Algunos controladores nunca avisan que terminaron de compilar: pasado el
+      // plazo se dibuja igual y, si hace falta, el primer cuadro espera.
+      await Promise.race([Promise.all([materiales, sombra]), new Promise((r) => setTimeout(r, 8000))]);
       if (destruida) return;
       preparando = false;
       pedir();

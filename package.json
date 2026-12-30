@@ -8,6 +8,7 @@
   },
   "scripts": {
     "dev": "vite",
+    "dev:prueba": "vite --mode prueba",
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview",
     "test": "vitest run",

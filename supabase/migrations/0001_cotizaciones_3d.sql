@@ -8,8 +8,10 @@ create table public.cotizaciones_3d (
     check (estado in ('recibida', 'en_revision', 'cotizada', 'aceptada', 'cerrada')),
   servicio text not null,
   producto_id text,
-  variante_id text,
-  color text not null default '',
+  -- Copia de lo elegido al pedir: no cambia aunque después cambie el catálogo.
+  producto_nombre text not null default '',
+  configuracion jsonb,
+  detalle jsonb not null default '[]',
   descripcion text not null default '',
   cantidad integer not null check (cantidad > 0),
   medidas jsonb,
