@@ -12,6 +12,7 @@
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview",
     "test": "vitest run",
+    "primer-admin": "node --env-file=.env.local scripts/primer-admin.mjs",
     "piezas": "node scripts/render-piezas.mjs"
   },
   "dependencies": {
@@ -22,6 +23,7 @@
     "three": "^0.188.0"
   },
   "devDependencies": {
+    "@electric-sql/pglite": "^0.6.4",
     "@types/node": "^22.20.8",
     "@types/react": "^19.3.4",
     "@types/react-dom": "^19.3.0",

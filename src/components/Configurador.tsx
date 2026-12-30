@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 import { formatoPrecio, type Catalogo, type Producto, type Recargo } from "../../shared/catalogo";
-import type { CampoConfiguracion, Configuracion } from "../../shared/configuracion";
+import { ajustar, compatibles, type CampoConfiguracion, type Configuracion } from "../../shared/configuracion";
 import type { Errores } from "../../shared/cotizacion";
 import { Control } from "./Campo";
 
@@ -20,15 +20,16 @@ const conPrecio = (p: Producto) => p.modalidad !== "cotizacion" && (p.precio != 
 export function Configurador({ producto: p, catalogo, valor, errores, alCambiar, prefijo }: Props) {
   const muestraRecargo = conPrecio(p);
   const nota = (r: Recargo) => (!muestraRecargo || r === 0 ? "" : r == null ? "se cotiza" : `+ ${formatoPrecio(r)}`);
-  const cambiar = (campo: "varianteId" | "materialId" | "colorId", id: string) => alCambiar({ ...valor, [campo]: id }, campo);
+  const cambiar = (campo: "varianteId" | "materialId" | "colorId", id: string) => alCambiar(ajustar(p, catalogo.colores, { ...valor, [campo]: id }), campo);
+  const posibles = compatibles(p, catalogo.colores, valor.varianteId, valor.materialId);
   const opcion = (id: string, v: string) => alCambiar({ ...valor, opciones: { ...valor.opciones, [id]: v } }, `opcion.${id}`);
   const ficha = (lista: { id: string }[], id: string) => lista.find((x) => x.id === id);
 
-  const colores = p.colores.flatMap((c) => {
+  const colores = posibles.colores.flatMap((c) => {
     const base = catalogo.colores.find((x) => x.id === c.id);
     return base ? [{ ...base, nota: nota(c.recargo) }] : [];
   });
-  const materiales = p.materiales.flatMap((m) => {
+  const materiales = posibles.materiales.flatMap((m) => {
     const base = catalogo.materiales.find((x) => x.id === m.id);
     return base ? [{ ...base, uso: base.nota, nota: nota(m.recargo) }] : [];
   });

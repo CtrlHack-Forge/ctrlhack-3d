@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from "react";
-import { CORREO, WEB_PRINCIPAL } from "../config";
+import { WEB_PRINCIPAL } from "../config";
 import { socials } from "../data/socials";
 import { leerGuardadas } from "../lib/api";
+import { useNegocio } from "../lib/negocio";
 import { BotonWhatsApp } from "./WhatsApp";
 
 const ENLACES = [
@@ -72,6 +73,7 @@ export function Cabecera() {
 }
 
 export function Pie() {
+  const { correo, ubicacion, horario, redes } = useNegocio();
   return (
     <footer className="pie">
       <div className="ancho">
@@ -81,7 +83,9 @@ export function Pie() {
         </div>
         <div className="pie-contacto">
           <BotonWhatsApp mensaje="Hola, CtrlHack 3D. Tengo una consulta.">Consultar por WhatsApp</BotonWhatsApp>
-          {CORREO && <a href={`mailto:${CORREO}`}>{CORREO}</a>}
+          {correo && <a href={`mailto:${correo}`}>{correo}</a>}
+          {ubicacion && <span>{ubicacion}</span>}
+          {horario && <span>{horario}</span>}
         </div>
         <div className="pie-familia">
           <p>
@@ -90,7 +94,7 @@ export function Pie() {
           <ul aria-label="Redes de CtrlHack">
             {socials.map((s) => (
               <li key={s.id}>
-                <a href={s.url} target="_blank" rel="noopener noreferrer" aria-label={`${s.name} de CtrlHack`}>
+                <a href={redes[s.id as keyof typeof redes] || s.url} target="_blank" rel="noopener noreferrer" aria-label={`${s.name} de CtrlHack`}>
                   <svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor" aria-hidden="true">
                     <path d={s.icon} />
                   </svg>

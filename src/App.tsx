@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { Suspense, lazy, useEffect, useRef, useState } from "react";
 import { Catalogo } from "./components/Catalogo";
 import { Cotizador } from "./components/Cotizador";
 import { Cabecera, Pie } from "./components/Marco";
@@ -28,7 +28,7 @@ function Inicio() {
   }, [fase]);
   // Un producto propuesto desde el principio, por si se elige ese servicio.
   useEffect(() => {
-    setSeleccion((s) => (s.productoId ? s : { ...s, ...elegir(catalogo.productos.find(solicitable)) }));
+    setSeleccion((s) => (s.productoId ? s : { ...s, ...elegir(catalogo.productos.find(solicitable), catalogo.colores) }));
   }, [catalogo]);
   const cotizar = (cambio: Partial<Seleccion>) => {
     setSeleccion((s) => ({ ...s, ...cambio }));
@@ -54,8 +54,17 @@ function Inicio() {
   );
 }
 
+// Se descarga solo al entrar en /panel: el público no recibe este código.
+const Panel = lazy(() => import("./panel/Panel"));
+
 export function App() {
   const ruta = location.pathname.replace(/\/+$/, "") || "/";
+  if (ruta === "/panel" || ruta.startsWith("/panel/"))
+    return (
+      <Suspense fallback={<p className="cargando-panel">Abriendo el panel…</p>}>
+        <Panel />
+      </Suspense>
+    );
   return (
     <>
       <Cabecera />

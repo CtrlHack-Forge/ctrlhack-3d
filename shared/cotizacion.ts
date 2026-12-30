@@ -1,6 +1,6 @@
 // Forma y validación de una solicitud. El mismo código corre en el formulario
 // (para avisar al instante) y en el servidor (que nunca confía en el navegador).
-import { SERVICIOS, solicitable, type Producto, type ServicioId } from "./catalogo.js";
+import { SERVICIOS, solicitable, type Color, type Producto, type ServicioId } from "./catalogo.js";
 import { pideReferencias, validarConfiguracion, type CampoConfiguracion, type Configuracion, type Detalle } from "./configuracion.js";
 import type { Medidas, Precio } from "./precios.js";
 
@@ -37,11 +37,26 @@ export type Errores = Partial<Record<Campo, string>>;
 export const ESTADOS = {
   recibida: "Recibida",
   en_revision: "En revisión",
+  requiere_info: "Requiere información",
   cotizada: "Cotizada",
   aceptada: "Aceptada",
-  cerrada: "Cerrada",
+  rechazada: "Rechazada",
+  vencida: "Vencida",
+  cancelada: "Cancelada",
 } as const;
 export type Estado = keyof typeof ESTADOS;
+
+/** Cambios válidos. La base de datos aplica el mismo mapa (privado.transicion). */
+export const TRANSICIONES: Record<Estado, Estado[]> = {
+  recibida: ["en_revision", "cancelada"],
+  en_revision: ["requiere_info", "cotizada", "cancelada"],
+  requiere_info: ["en_revision", "cancelada"],
+  cotizada: ["aceptada", "rechazada", "vencida", "en_revision", "cancelada"],
+  vencida: ["cotizada", "en_revision", "cancelada"],
+  rechazada: ["en_revision"],
+  aceptada: ["cancelada"],
+  cancelada: [],
+};
 
 /** Lo que el cliente puede ver de su solicitud con su enlace privado. */
 export interface Seguimiento {
@@ -55,7 +70,18 @@ export interface Seguimiento {
   cantidad: number;
   creado: string;
   precio: Precio;
-  oferta: { monto: number | null; mensaje: string } | null;
+  propuesta: Propuesta | null;
+  /** Mensajes del equipo y respuestas del cliente. Las notas internas nunca llegan aquí. */
+  notas: { texto: string; deCliente: boolean; en: string }[];
+  /** Cómo continuar la compra, según la configuración del negocio. */
+  instrucciones: string;
+}
+export interface Propuesta {
+  monto: number;
+  /** AAAA-MM-DD, último día en que vale. */
+  vigenteHasta: string;
+  mensaje: string;
+  dias: { min: number; max: number } | null;
 }
 
 export interface Subida {
@@ -79,7 +105,7 @@ export function errorDeArchivo(a: ArchivoDeclarado): string | null {
   return null;
 }
 
-export function validar(crudo: unknown, productos: Producto[]): { ok: true; valor: Solicitud } | { ok: false; errores: Errores } {
+export function validar(crudo: unknown, productos: Producto[], colores: Color[] = []): { ok: true; valor: Solicitud } | { ok: false; errores: Errores } {
   const d = (typeof crudo === "object" && crudo !== null ? crudo : {}) as Record<string, unknown>;
   const errores: Errores = {};
 
@@ -95,7 +121,7 @@ export function validar(crudo: unknown, productos: Producto[]): { ok: true; valo
     if (!producto) errores.productoId = "Elige un producto del catálogo.";
     else if (!solicitable(producto)) errores.productoId = "Este producto no se puede pedir por ahora.";
     else {
-      const r = validarConfiguracion(producto, d.configuracion);
+      const r = validarConfiguracion(producto, d.configuracion, colores);
       configuracion = r.valor;
       Object.assign(errores, r.errores);
     }

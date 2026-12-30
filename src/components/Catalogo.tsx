@@ -41,6 +41,7 @@ export function Catalogo({ catalogo, fase, reintentar, alCotizar }: Props) {
   const utiles = useMemo(() => filtrosUtiles(catalogo), [catalogo]);
   const lista = useMemo(() => buscarProductos(catalogo, { ...filtro, texto }), [catalogo, filtro, texto]);
   const cuantos = (categoria: string | null) => buscarProductos(catalogo, { ...filtro, texto, categoria }).length;
+  const categoria = catalogo.categorias.find((c) => c.id === filtro.categoria);
   const filtrar = (cambio: Partial<Filtro>) => {
     setFiltro((f) => ({ ...f, ...cambio }));
     setTope(TANDA);
@@ -135,6 +136,7 @@ export function Catalogo({ catalogo, fase, reintentar, alCotizar }: Props) {
               ))}
             </div>
           )}
+          {categoria?.descripcion && <p className="filtro-nota">{categoria.descripcion}</p>}
           <p className="solo-lector" role="status">
             {lista.length} {lista.length === 1 ? "producto" : "productos"}
           </p>

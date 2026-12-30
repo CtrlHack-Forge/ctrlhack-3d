@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { enlaceWhatsApp } from "../config";
+import { enlaceWhatsApp, useNegocio } from "../lib/negocio";
 
 interface Props {
   mensaje: string;
@@ -11,7 +11,7 @@ interface Props {
 
 /** Sin número configurado se muestra desactivado, en vez de abrir un chat falso. */
 export function BotonWhatsApp({ mensaje, children, className = "btn-linea", alAbrir }: Props) {
-  const href = enlaceWhatsApp(mensaje);
+  const href = enlaceWhatsApp(useNegocio().whatsapp, mensaje);
   if (!href)
     return (
       <span className="wa-pendiente">

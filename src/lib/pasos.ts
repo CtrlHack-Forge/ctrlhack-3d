@@ -1,6 +1,6 @@
 // Qué pregunta cada paso del cotizador según el servicio, y cómo se arma la
 // solicitud. Sin React: se prueba aparte.
-import type { Producto, ServicioId } from "../../shared/catalogo";
+import type { Color, Producto, ServicioId } from "../../shared/catalogo";
 import { configuracionInicial, pideReferencias, type Configuracion } from "../../shared/configuracion";
 import type { Campo, Errores } from "../../shared/cotizacion";
 
@@ -29,7 +29,7 @@ export interface Seleccion {
 }
 
 /** Selección inicial de un producto, con sus opciones por defecto. */
-export const elegir = (p?: Producto | null) => ({ productoId: p?.id ?? "", configuracion: configuracionInicial(p) });
+export const elegir = (p?: Producto | null, colores: Color[] = []) => ({ productoId: p?.id ?? "", configuracion: configuracionInicial(p, colores) });
 
 type CampoPieza = "descripcion" | "cantidad" | "medidas" | "material" | "plazo";
 

@@ -37,6 +37,8 @@ export interface Categoria {
   id: string;
   nombre: string;
   orden: number;
+  descripcion?: string;
+  imagen?: string;
 }
 export interface Material {
   id: string;
@@ -47,6 +49,8 @@ export interface Color {
   id: string;
   nombre: string;
   hex: string;
+  /** Materiales en los que existe. Vacío = en todos. */
+  materiales?: string[];
 }
 
 /**
@@ -67,7 +71,16 @@ export interface Variante {
   precio: number | null;
   /** Milímetros. null = las del producto. */
   dimensiones: Dimensiones | null;
+  /** Si el tamaño solo se fabrica en un material o color concreto. */
+  materialId?: string | null;
+  colorId?: string | null;
+  /** false = no se ofrece por ahora. */
+  disponible?: boolean;
 }
+
+/** Formatos que el visor sabe abrir. */
+export const MODELOS_3D = ["glb", "stl"] as const;
+export type Formato3D = (typeof MODELOS_3D)[number];
 
 interface OpcionBase {
   id: string;
@@ -95,6 +108,8 @@ export interface Producto {
   imagenes: { src: string; alt: string }[];
   /** Modelo que se puede girar en la ficha. */
   modelo: PiezaId | null;
+  /** Archivo 3D subido y autorizado: se pide a /api/catalogo?modelo=<id>. */
+  modelo3d?: Formato3D | null;
   dimensiones: Dimensiones | null;
   materiales: { id: string; recargo: Recargo }[];
   colores: { id: string; recargo: Recargo }[];
@@ -137,13 +152,26 @@ export function publico(c: Catalogo): Catalogo {
   const visibles = c.productos.filter((p) => p.disponibilidad !== "borrador");
   const producto = existe(visibles);
   const productos = visibles
-    .map((p) => ({
-      ...p,
-      categorias: p.categorias.filter(categoria),
-      materiales: p.materiales.filter((m) => material(m.id)),
-      colores: p.colores.filter((x) => color(x.id)),
-      relacionados: p.relacionados.filter(producto),
-    }))
+    .map((p) => {
+      const materiales = p.materiales.filter((m) => material(m.id));
+      const colores = p.colores.filter((x) => color(x.id));
+      const variantes = p.variantes.filter(
+        (v) => v.disponible !== false && (!v.materialId || materiales.some((m) => m.id === v.materialId)) && (!v.colorId || colores.some((x) => x.id === v.colorId)),
+      );
+      // si todo lo que hay que elegir se agotó, el producto también
+      const nada = (antes: unknown[], ahora: unknown[]) => antes.length > 0 && !ahora.length;
+      const sinOpciones = nada(p.materiales, materiales) || nada(p.colores, colores) || nada(p.variantes, variantes);
+      const enVenta = p.disponibilidad === "disponible" || p.disponibilidad === "bajo_pedido";
+      return {
+        ...p,
+        disponibilidad: sinOpciones && enVenta ? ("agotado" as const) : p.disponibilidad,
+        categorias: p.categorias.filter(categoria),
+        materiales,
+        colores,
+        variantes,
+        relacionados: p.relacionados.filter(producto),
+      };
+    })
     .sort((a, b) => a.orden - b.orden);
   const usada = (campo: "categorias" | "materiales" | "colores", id: string) =>
     productos.some((p) => p[campo].some((x) => (typeof x === "string" ? x : x.id) === id));

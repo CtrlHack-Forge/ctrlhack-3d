@@ -12,7 +12,8 @@ export interface Filtro {
 }
 export const SIN_FILTRO: Filtro = { texto: "", categoria: null, disponibilidad: null, venta: null, orden: "relevancia" };
 
-const llano = (s: string) =>
+/** Sin tildes ni mayúsculas. */
+export const normalizar = (s: string) =>
   s
     .normalize("NFD")
     .replace(/[\u0300-\u036f]/g, "")
@@ -20,8 +21,8 @@ const llano = (s: string) =>
 
 /** 0 = no coincide. Todas las palabras deben aparecer; pesa más el nombre. */
 function puntos(p: Producto, palabras: string[], c: Catalogo) {
-  const nombre = llano(p.nombre);
-  const resto = llano([p.resumen, p.descripcion, ...p.categorias.map((id) => c.categorias.find((x) => x.id === id)?.nombre ?? "")].join(" "));
+  const nombre = normalizar(p.nombre);
+  const resto = normalizar([p.resumen, p.descripcion, ...p.categorias.map((id) => c.categorias.find((x) => x.id === id)?.nombre ?? "")].join(" "));
   let total = 0;
   for (const w of palabras) {
     const n = nombre.startsWith(w) ? 4 : nombre.includes(" " + w) ? 3 : nombre.includes(w) ? 2 : resto.includes(w) ? 1 : 0;
@@ -32,7 +33,7 @@ function puntos(p: Producto, palabras: string[], c: Catalogo) {
 }
 
 export function buscarProductos(c: Catalogo, f: Filtro): Producto[] {
-  const palabras = llano(f.texto).split(/\s+/).filter(Boolean);
+  const palabras = normalizar(f.texto).split(/\s+/).filter(Boolean);
   const hallados = c.productos
     .map((p) => ({ p, puntos: palabras.length ? puntos(p, palabras, c) : 1, precio: desdePrecio(p)?.monto ?? null }))
     .filter(

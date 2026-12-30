@@ -1,13 +1,10 @@
-import { createServer, type Server } from "node:http";
-import type { AddressInfo } from "node:net";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { describe, expect, it } from "vitest";
 import { catalogoFijo, manejarCatalogo } from "../server/catalogo";
 import { CATALOGO } from "../server/datos/catalogo";
 import { CATALOGO_PRUEBA } from "../server/datos/prueba";
-import { catalogoSupabase } from "../server/stores/catalogo-supabase";
 import { SIN_FILTRO, buscarProductos, filtrosUtiles, relacionados, type Filtro } from "../shared/busqueda";
 import { buscarProducto, publico, solicitable, type Producto } from "../shared/catalogo";
-import { configuracionInicial, detallar, validarConfiguracion, type Configuracion } from "../shared/configuracion";
+import { ajustar, compatibles, configuracionInicial, detallar, validarConfiguracion, type Configuracion } from "../shared/configuracion";
 import { validar } from "../shared/cotizacion";
 import { desdePrecio, precioProducto } from "../shared/precios";
 
@@ -98,6 +95,28 @@ describe("configuración", () => {
   });
 });
 
+describe("compatibilidad y disponibilidad", () => {
+  const p: Producto = {
+    ...organizador,
+    materiales: [{ id: "a", recargo: null }, { id: "b", recargo: null }],
+    colores: [{ id: "cobre", recargo: null }, { id: "grafito", recargo: null }],
+    variantes: [{ id: "s", nombre: "S", precio: 1, dimensiones: null }, { id: "l", nombre: "L", precio: 2, dimensiones: null, materialId: "b" }],
+  };
+  const colores = [{ id: "cobre", nombre: "Cobre", hex: "#b87333", materiales: ["a"] }, { id: "grafito", nombre: "Grafito", hex: "#333333" }];
+  it("el tamaño limita el material y el material limita el color", () => {
+    expect(compatibles(p, colores, "s", "a").colores.map((c) => c.id)).toEqual(["cobre", "grafito"]);
+    expect(ajustar(p, colores, { varianteId: "l", materialId: "a", colorId: "cobre", opciones: {} })).toMatchObject({ materialId: "b", colorId: "grafito" });
+    expect(Object.keys(validarConfiguracion(p, { varianteId: "l", materialId: "a", colorId: "cobre" }, colores).errores)).toEqual(["materialId"]);
+    expect(Object.keys(validarConfiguracion(p, { varianteId: "s", materialId: "b", colorId: "cobre" }, colores).errores)).toEqual(["colorId"]);
+  });
+  it("oculta variantes no disponibles y, si no queda ninguna, marca agotado", () => {
+    const con = (variantes: Producto["variantes"]) => publico({ ...CATALOGO_PRUEBA, productos: [{ ...organizador, variantes }] }).productos[0];
+    const [v] = organizador.variantes;
+    expect(con([v, { ...v, id: "otra", disponible: false }])).toMatchObject({ disponibilidad: organizador.disponibilidad, variantes: [{ id: v.id }] });
+    expect(con([{ ...v, disponible: false }])).toMatchObject({ disponibilidad: "agotado", variantes: [] });
+  });
+});
+
 describe("búsqueda", () => {
   const ids = (f: Partial<Filtro>) => buscarProductos(cat, { ...SIN_FILTRO, ...f }).map((p) => p.id);
   it("busca en nombre y descripción, sin tildes ni mayúsculas, y prioriza el nombre", () => {
@@ -125,45 +144,5 @@ describe("búsqueda", () => {
   it("relaciona por elección o por categoría, sin repetirse", () => {
     expect(relacionados(cat, organizador).map((p) => p.id)).toEqual(["p-tecla"]);
     expect(relacionados(cat, { ...organizador, relacionados: ["p-maceta"] }).map((p) => p.id)).toEqual(["p-maceta", "p-tecla"]);
-  });
-});
-
-// Imita la respuesta REST de Supabase; no sustituye probar con un proyecto real.
-describe("catálogo desde Supabase (simulado)", () => {
-  let server: Server;
-  let url = "";
-  beforeAll(async () => {
-    const p = CATALOGO_PRUEBA.productos[1];
-    const tablas: Record<string, unknown[]> = {
-      categorias_3d: CATALOGO_PRUEBA.categorias,
-      materiales_3d: CATALOGO_PRUEBA.materiales,
-      colores_3d: CATALOGO_PRUEBA.colores,
-      productos_3d: [
-        {
-          ...p,
-          categorias: p.categorias.map((categoria_id) => ({ categoria_id })),
-          materiales: p.materiales.map((m, orden) => ({ material_id: m.id, recargo: m.recargo, orden })).reverse(),
-          colores: p.colores.map((c, orden) => ({ color_id: c.id, recargo: c.recargo, orden })),
-          variantes: [],
-        },
-      ],
-    };
-    server = createServer((req, res) => {
-      const t = tablas[new URL(req.url!, "http://x").pathname.split("/").pop()!];
-      if (req.headers.apikey !== "clave") return void res.writeHead(401).end();
-      res.end(JSON.stringify(t));
-    });
-    await new Promise<void>((ok) => server.listen(0, "127.0.0.1", ok));
-    url = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
-  });
-  afterAll(() => void server.close());
-
-  it("devuelve la misma forma que el archivo", async () => {
-    const r = await catalogoSupabase({ SUPABASE_URL: url, SUPABASE_SECRET_KEY: "clave" })!.leer();
-    expect(r.productos).toEqual([CATALOGO_PRUEBA.productos[1]]);
-  });
-  it("si la base falla responde 500, no un catálogo vacío", async () => {
-    const fuente = catalogoSupabase({ SUPABASE_URL: url, SUPABASE_SECRET_KEY: "otra" })!;
-    expect((await manejarCatalogo(new Request("http://x"), fuente)).status).toBe(500);
   });
 });

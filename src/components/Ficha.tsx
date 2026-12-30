@@ -4,13 +4,14 @@ import { DISPONIBILIDADES, MODALIDADES, formatoDias, formatoMedidas, formatoPrec
 import { configuracionInicial, detallar, personalizado, validarConfiguracion } from "../../shared/configuracion";
 import type { Errores } from "../../shared/cotizacion";
 import { desdePrecio, precioProducto } from "../../shared/precios";
-import { WHATSAPP } from "../config";
+import { useNegocio } from "../lib/negocio";
 import { Control } from "./Campo";
 import { Estado, type AlCotizar } from "./Catalogo";
 import { Configurador } from "./Configurador";
 import { Icono } from "./Icono";
 import { Desglose } from "./Precio";
 import { Visor } from "./Visor";
+import { VisorModelo } from "./VisorModelo";
 import { BotonWhatsApp } from "./WhatsApp";
 
 interface Props {
@@ -19,6 +20,8 @@ interface Props {
   alAbrir: (p: Producto) => void;
   alCerrar: () => void;
   alCotizar: AlCotizar;
+  /** En el panel: muestra la ficha sin dejar comprar y toma el modelo de otra dirección. */
+  previa?: { modelo: () => Promise<string> };
 }
 
 export function Ficha({ producto, alCerrar, ...resto }: Props) {
@@ -36,9 +39,10 @@ export function Ficha({ producto, alCerrar, ...resto }: Props) {
   );
 }
 
-function Cuerpo({ producto: p, catalogo, alAbrir, alCotizar, cerrar }: Omit<Props, "alCerrar"> & { cerrar: () => void }) {
+function Cuerpo({ producto: p, catalogo, alAbrir, alCotizar, cerrar, previa }: Omit<Props, "alCerrar"> & { cerrar: () => void }) {
+  const { whatsapp } = useNegocio();
   const [vista, setVista] = useState<number | "3d">(0);
-  const [conf, setConf] = useState(() => configuracionInicial(p));
+  const [conf, setConf] = useState(() => configuracionInicial(p, catalogo.colores));
   const [cantidad, setCantidad] = useState("1");
   const [errores, setErrores] = useState<Errores>({});
   const [intentos, setIntentos] = useState(0);
@@ -67,7 +71,7 @@ function Cuerpo({ producto: p, catalogo, alAbrir, alCotizar, cerrar }: Omit<Prop
 
   /** Para comprar por WhatsApp la configuración debe estar completa. */
   const revisar = () => {
-    const e: Errores = { ...validarConfiguracion(p, conf).errores };
+    const e: Errores = { ...validarConfiguracion(p, conf, catalogo.colores).errores };
     if (!cantidadValida) e.cantidad = "Escribe un número entero, de 1 a 10000.";
     setErrores(e);
     if (!Object.keys(e).length) return true;
@@ -91,21 +95,23 @@ function Cuerpo({ producto: p, catalogo, alAbrir, alCotizar, cerrar }: Omit<Prop
   return (
     <div className="ficha-cuerpo">
       <div className="ficha-galeria">
-        {vista === "3d" && p.modelo ? (
+        {vista === "3d" && p.modelo3d ? (
+          <VisorModelo formato={p.modelo3d} nombre={p.nombre} url={previa?.modelo ?? (async () => `/api/catalogo?modelo=${p.id}`)} />
+        ) : vista === "3d" && p.modelo ? (
           <Visor pieza={p.modelo} nombre={p.nombre} />
         ) : imagen ? (
           <img className="ficha-imagen" src={imagen.src} alt={imagen.alt} width="960" height="720" />
         ) : (
           <span className="sin-foto">Sin imagen</span>
         )}
-        {(p.imagenes.length > 1 || p.modelo) && (
+        {(p.imagenes.length > 1 || p.modelo || p.modelo3d) && (
           <div className="ficha-vistas" role="group" aria-label="Vistas del producto">
             {p.imagenes.map((im, i) => (
               <button key={im.src} type="button" aria-pressed={vista === i} aria-label={im.alt} onClick={() => setVista(i)}>
                 <img src={im.src} alt="" width="960" height="720" />
               </button>
             ))}
-            {p.modelo && (
+            {(p.modelo || p.modelo3d) && (
               <button type="button" className="ficha-3d" aria-pressed={vista === "3d"} onClick={() => setVista("3d")}>
                 Ver en 3D
               </button>
@@ -180,19 +186,19 @@ function Cuerpo({ producto: p, catalogo, alAbrir, alCotizar, cerrar }: Omit<Prop
           </div>
         </div>
 
-        <div className="acciones">
+        <div className="acciones" inert={!!previa}>
           {comprable ? (
             <>
               {/* sin WhatsApp configurado, el pedido por la página es el camino principal */}
-              {!WHATSAPP && cotizar(true, "Pedir en la página")}
+              {!whatsapp && cotizar(true, "Pedir en la página")}
               <BotonWhatsApp
-                className={WHATSAPP ? "btn" : "btn-linea"}
+                className={whatsapp ? "btn" : "btn-linea"}
                 alAbrir={revisar}
                 mensaje={`Hola, CtrlHack 3D. Quiero comprar «${p.nombre}».\n${resumen}\nTotal: ${formatoPrecio(precio.total)}`}
               >
                 Comprar por WhatsApp
               </BotonWhatsApp>
-              {WHATSAPP && cotizar(false, "Pedir en la página")}
+              {whatsapp && cotizar(false, "Pedir en la página")}
             </>
           ) : (
             <>

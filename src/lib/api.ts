@@ -1,6 +1,6 @@
 import type { Errores, RespuestaCreada, Seguimiento } from "../../shared/cotizacion";
 
-export type Fallo = "no_configurado" | "red" | "servidor" | "no_encontrada";
+export type Fallo = "no_configurado" | "red" | "servidor" | "no_encontrada" | "demasiadas" | "ya_respondida";
 export class ErrorApi extends Error {
   constructor(
     public tipo: Fallo,
@@ -26,7 +26,7 @@ async function pedir(init: RequestInit): Promise<Record<string, unknown>> {
   }
   if (r.ok) return datos;
   if (datos.error === "no_configurado") throw new ErrorApi("no_configurado");
-  if (datos.error === "no_encontrada") throw new ErrorApi("no_encontrada");
+  if (datos.error === "no_encontrada" || datos.error === "demasiadas" || datos.error === "ya_respondida") throw new ErrorApi(datos.error);
   throw new ErrorApi("servidor", datos.errores as Errores | undefined);
 }
 
@@ -40,6 +40,19 @@ export async function crearCotizacion(cuerpo: unknown): Promise<RespuestaCreada>
 export async function consultarCotizacion(token: string) {
   return (await pedir({ headers: { Authorization: `Bearer ${token}` } })) as unknown as Seguimiento;
 }
+
+const parchar = (token: string, cuerpo: object) =>
+  pedir({ method: "PATCH", headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" }, body: JSON.stringify(cuerpo) });
+
+/** Avisa de que terminó la subida para que el servidor revise el contenido. */
+export async function confirmarArchivos(token: string): Promise<number> {
+  try {
+    return Number((await parchar(token, { archivos: true })).rechazados) || 0;
+  } catch {
+    return 0; // el panel los revisa igual al abrir la solicitud
+  }
+}
+export const responderCotizacion = async (token: string, respuesta: string) => (await parchar(token, { respuesta })) as unknown as Seguimiento;
 
 export async function subirArchivo(url: string | null, archivo: File): Promise<boolean> {
   if (!url) return false;

@@ -3,8 +3,8 @@ import { SERVICIOS, buscarProducto, nombreServicio, solicitable, type Catalogo }
 import { detallar } from "../../shared/configuracion";
 import { ARCHIVOS, errorDeArchivo, validar, type Campo, type Errores } from "../../shared/cotizacion";
 import { calcularPrecio } from "../../shared/precios";
-import { CORREO } from "../config";
-import { ErrorApi, crearCotizacion, guardar, subirArchivo } from "../lib/api";
+import { ErrorApi, confirmarArchivos, crearCotizacion, guardar, subirArchivo } from "../lib/api";
+import { useNegocio } from "../lib/negocio";
 import { CAMPOS, TITULOS, VACIO, armarSolicitud, elegir, erroresDe, pasoConError, pasosDe, type Datos, type PasoId, type Seleccion } from "../lib/pasos";
 import type { FaseCatalogo } from "../lib/catalogo";
 import { Control, type PropsControl } from "./Campo";
@@ -32,8 +32,8 @@ const AYUDA: Record<Seleccion["servicio"], string> = {
 type Estado =
   | { fase: "editando" }
   | { fase: "enviando"; texto: string }
-  | { fase: "fallo"; tipo: "no_configurado" | "red" | "servidor" }
-  | { fase: "listo"; codigo: string; token: string; sinSubir: string[] };
+  | { fase: "fallo"; tipo: "no_configurado" | "red" | "servidor" | "demasiadas" }
+  | { fase: "listo"; codigo: string; token: string; sinSubir: string[]; rechazados: number };
 
 interface Props {
   catalogo: Catalogo;
@@ -48,6 +48,7 @@ interface Props {
 }
 
 export function Cotizador({ catalogo, fase, reintentar, cantidad: pedida, seleccion, alElegir, llegada }: Props) {
+  const { correo } = useNegocio();
   const [paso, setPaso] = useState<PasoId>("servicio");
   const [visitados, setVisitados] = useState<PasoId[]>(["servicio"]);
   const [datos, setDatos] = useState<Datos>(VACIO);
@@ -146,7 +147,7 @@ export function Cotizador({ catalogo, fase, reintentar, cantidad: pedida, selecc
     e.preventDefault();
     if (enviando) return;
     const cuerpo = solicitud();
-    const r = validar(cuerpo, catalogo.productos);
+    const r = validar(cuerpo, catalogo.productos, catalogo.colores);
     if (paso !== "resumen") {
       const aqui = r.ok ? {} : erroresDe(paso, r.errores);
       if (Object.keys(aqui).length) return mostrarErrores(aqui);
@@ -164,10 +165,11 @@ export function Cotizador({ catalogo, fase, reintentar, cantidad: pedida, selecc
         setEstado({ fase: "enviando", texto: `Subiendo archivo ${i + 1} de ${archivos.length}…` });
         if (!(await subirArchivo(subidas[i]?.url ?? null, archivo))) sinSubir.push(archivo.name);
       }
-      setEstado({ fase: "listo", codigo, token, sinSubir });
+      const rechazados = archivos.length > sinSubir.length ? await confirmarArchivos(token) : 0;
+      setEstado({ fase: "listo", codigo, token, sinSubir, rechazados });
     } catch (err) {
       if (err instanceof ErrorApi && err.errores) return mostrarErrores(err.errores);
-      const tipo = err instanceof ErrorApi && err.tipo !== "no_encontrada" ? err.tipo : "servidor";
+      const tipo = err instanceof ErrorApi && err.tipo !== "no_encontrada" && err.tipo !== "ya_respondida" ? err.tipo : "servidor";
       setEstado({ fase: "fallo", tipo });
     }
   }
@@ -225,6 +227,11 @@ export function Cotizador({ catalogo, fase, reintentar, cantidad: pedida, selecc
           {estado.sinSubir.length > 0 && (
             <p className="aviso">
               Tu solicitud se guardó, pero no pudimos subir: {estado.sinSubir.join(", ")}. Menciona el código cuando nos los envíes.
+            </p>
+          )}
+          {estado.rechazados > 0 && (
+            <p className="aviso">
+              Tu solicitud se guardó, pero {estado.rechazados === 1 ? "un archivo no se pudo leer y se descartó" : `${estado.rechazados} archivos no se pudieron leer y se descartaron`}: su contenido no corresponde al formato. Menciona el código cuando nos lo envíes de nuevo.
             </p>
           )}
           <div className="acciones">
@@ -362,7 +369,7 @@ export function Cotizador({ catalogo, fase, reintentar, cantidad: pedida, selecc
                   value={productoId}
                   onChange={(e) => {
                     setErrores({});
-                    alElegir({ servicio, ...elegir(buscarProducto(catalogo, e.target.value)) });
+                    alElegir({ servicio, ...elegir(buscarProducto(catalogo, e.target.value), catalogo.colores) });
                   }}
                 >
                   {catalogo.productos
@@ -521,11 +528,13 @@ export function Cotizador({ catalogo, fase, reintentar, cantidad: pedida, selecc
                   ? "Revisa tu conexión y vuelve a intentarlo. Tus datos siguen aquí."
                   : estado.tipo === "no_configurado"
                     ? "Todavía no estamos recibiendo solicitudes desde la página."
-                    : "Hubo un problema de nuestro lado. Inténtalo en unos minutos; tus datos siguen aquí."}
-                {CORREO && (
+                    : estado.tipo === "demasiadas"
+                      ? "Recibimos muchas solicitudes seguidas desde tu conexión. Inténtalo en una hora; tus datos siguen aquí."
+                      : "Hubo un problema de nuestro lado. Inténtalo en unos minutos; tus datos siguen aquí."}
+                {correo && (
                   <>
                     {" "}
-                    También puedes escribir a <a href={`mailto:${CORREO}`}>{CORREO}</a>.
+                    También puedes escribir a <a href={`mailto:${correo}`}>{correo}</a>.
                   </>
                 )}
                 <button
