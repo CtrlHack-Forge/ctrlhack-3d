@@ -8,6 +8,9 @@
   --obsidiana: #0b0908;
   --fondo-2: #120e0b;
   --fondo-3: #1a1511;
+  /* los mismos tonos con transparencia: el fondo de cubos se sigue viendo, como en la web principal */
+  --vidrio-2: rgb(18 14 11 / 0.68);
+  --vidrio-3: rgb(26 21 17 / 0.74);
   --linea: #3a2f27;
   --linea-suave: #1f1914;
   --texto: #f5f0eb;

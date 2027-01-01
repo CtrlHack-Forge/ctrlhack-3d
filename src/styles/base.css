@@ -70,7 +70,7 @@ main > section { padding-block: clamp(64px, 9vw, 120px); }
 .menu-boton { display: none; min-height: 44px; padding: 0 14px; background: none; border: 1px solid var(--linea); font: 500 0.875rem var(--mono); }
 
 /* Pie */
-.pie { padding-block: 56px; border-top: 1px solid var(--linea-suave); background: var(--capas), var(--fondo-2); font-size: 0.95rem; }
+.pie { padding-block: 56px; border-top: 1px solid var(--linea-suave); background: var(--capas), var(--vidrio-2); font-size: 0.95rem; }
 .pie > .ancho { display: grid; grid-template-columns: 1fr auto; gap: 32px; }
 .pie-marca p { margin-top: 10px; }
 .pie-contacto { display: flex; flex-direction: column; gap: 10px; align-items: flex-end; }
