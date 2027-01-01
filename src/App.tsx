@@ -1,6 +1,7 @@
 import { Suspense, lazy, useEffect, useRef, useState } from "react";
 import { Catalogo } from "./components/Catalogo";
 import { Cotizador } from "./components/Cotizador";
+import { FondoCubos } from "./components/FondoCubos";
 import { Cabecera, Pie } from "./components/Marco";
 import { Proceso } from "./components/Proceso";
 import { Portada, Trabajos } from "./components/Secciones";
@@ -67,6 +68,7 @@ export function App() {
     );
   return (
     <>
+      <FondoCubos />
       <Cabecera />
       <main id="contenido">
         {ruta === "/" ? (

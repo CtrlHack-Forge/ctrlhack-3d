@@ -23,6 +23,15 @@ main > section { padding-block: clamp(64px, 9vw, 120px); }
 .titulo p { margin-top: 14px; }
 .acciones { display: flex; flex-wrap: wrap; gap: 12px; align-items: flex-start; }
 
+/* Fondo de cubos: capa fija detrás de todo, con un velo para que se lea. */
+.fondo-cubos { position: fixed; inset: 0; z-index: -1; pointer-events: none; opacity: 0; transition: opacity 1.6s var(--ease); }
+.fondo-cubos.listo { opacity: 1; }
+.fondo-cubos canvas { width: 100%; height: 100%; }
+.fondo-cubos::after {
+  content: ""; position: absolute; inset: 0;
+  background: radial-gradient(ellipse 85% 70% at 50% 40%, transparent 30%, rgb(11 9 8 / 0.7) 100%), rgb(11 9 8 / 0.3);
+}
+
 /* Botones: mismo bisel y gradiente que la web principal */
 .btn, .btn-linea {
   display: inline-flex; align-items: center; justify-content: center; min-height: 46px; padding: 10px 20px;
